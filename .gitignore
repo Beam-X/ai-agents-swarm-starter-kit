@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+*.local
+*.log
+.agent-state/
+.local/
+node_modules/
+coverage/
+dist/
+.DS_Store

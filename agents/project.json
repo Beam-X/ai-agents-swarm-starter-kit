@@ -1,0 +1,6 @@
+{
+  "repository": null,
+  "models": { "claude": "default", "codex": "default" },
+  "prices": {},
+  "writableRoots": ["src", "tests"]
+}
