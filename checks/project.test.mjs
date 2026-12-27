@@ -1,0 +1,238 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { project, validRepo } from '../agents/config.mjs';
+import { plan, scopeViolations } from '../agents/plan.mjs';
+import { pullRequestIssue, checkSubjects, checkDiscovery } from '../agents/workflow.mjs';
+import { exampleCheckout } from '../tools/demo.mjs';
+import { example } from '../tools/init.mjs';
+import { git } from '../tools/swarm/evidence.mjs';
+import { clientArgs } from '../tools/swarm/clients.mjs';
+import { controlFiles } from '../tools/swarm/sandbox.mjs';
+import { checkOrigin } from '../tools/swarm/delivery.mjs';
+import { mutate } from '../tools/mutations.mjs';
+
+const empty = { accepted: {}, blocked: {} };
+function scratch(t) {
+  const parent = mkdtempSync(join(tmpdir(), 'swarm-project-'));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  return exampleCheckout(parent);
+}
+const invoke = (cwd, ...args) => {
+  const env = {
+    PATH: process.env.PATH,
+    HOME: cwd,
+    TMPDIR: tmpdir(),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  return spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env, timeout: 60000 });
+};
+const cli = (root, ...args) => invoke(root, 'swarm.js', ...args);
+const ok = (r) => assert.equal(r.status, 0, r.stderr + ' ' + r.stdout);
+function ready(t) {
+  const root = scratch(t);
+  ok(cli(root, 'init', 'example/words', '--example', '1'));
+  git(root, 'init', '-b', 'develop');
+  git(root, 'config', 'user.name', 'Test');
+  git(root, 'config', 'user.email', 'demo@example.invalid');
+  git(root, 'config', 'commit.gpgsign', 'false');
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Initial example');
+  git(root, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  return root;
+}
+
+test('project settings and all queued work are valid', () => {
+  for (const task of plan()) assert.ok(task.status);
+  for (const value of [
+    '../test',
+    'repo',
+    'org/repo#1',
+    'org/.',
+    'x/../y',
+    'https://github.com/x/y',
+  ])
+    assert.equal(validRepo(value), false);
+  for (const client of ['claude', 'codex']) {
+    assert.ok(!clientArgs(client, 'default').includes('--model'));
+    assert.ok(clientArgs(client, 'example-model').includes('example-model'));
+  }
+});
+
+test('scoped automation rejects protected files, cycles and missing test coverage', (t) => {
+  t.mock.property(project, 'writableRoots', ['src', 'tests']);
+  assert.deepEqual(
+    scopeViolations(['src/words.js', 'src/words.js.bak', 'src/../file'], example.scope),
+    ['src/words.js.bak', 'src/../file'],
+  );
+  for (const scope of ['tools/cli.js', 'src/../secret', 'agents/queue.json', 'checks/helper.js'])
+    assert.throws(() => plan([{ ...example, scope }], empty));
+  const other = { ...example, id: 'OTHER-02', issue: 2, dependencies: [example.id] };
+  assert.equal(plan([example, other], empty)[1].status, 'waiting');
+  assert.equal(plan([example], empty, [{ id: other.id, scope: 'tests' }])[0].status, 'busy');
+  assert.throws(() => plan([example, example], empty), /duplicate/);
+  assert.throws(() => plan([{ ...example, dependencies: [other.id] }, other], empty), /cycle/);
+  assert.throws(
+    () => plan([{ ...example, automation: { ...example.automation, tests: [] } }], empty),
+    /test/,
+  );
+  assert.throws(
+    () => plan([{ ...example, automation: { ...example.automation, control: 'unknown' } }], empty),
+    /mutation/,
+  );
+});
+
+test('PR rules tie the issue to the branch, commits, receipt and release source', () => {
+  const pr = {
+    body: 'Refs #1\n\nDiscovery receipt ' + 'a'.repeat(64),
+    base: { ref: 'develop' },
+    head: { ref: 'issue/1-words-01' },
+  };
+  assert.equal(pullRequestIssue(pr), 1);
+  checkDiscovery(example, pr);
+  assert.throws(() => checkDiscovery(example, { ...pr, body: 'Refs #1' }), /receipt/);
+  assert.throws(() => pullRequestIssue({ ...pr, body: 'Refs #2' }), /same issue/);
+  assert.throws(() => checkSubjects(['Good (#1)', 'Other (#4)'], 1), /#1/);
+  const release = {
+    ...pr,
+    base: { ref: 'main', repo: { full_name: 'x/y' } },
+    head: { ref: 'develop', repo: { full_name: 'x/y' } },
+  };
+  assert.equal(pullRequestIssue(release), 1);
+  assert.throws(() => pullRequestIssue({ ...release, head: pr.head }), /develop/);
+});
+
+test('setup refuses to overwrite a project file and live actions need explicit consent', (t) => {
+  const root = scratch(t);
+  mkdirSync(join(root, 'src'));
+  const file = join(root, 'src', 'words.js');
+  writeFileSync(file, 'keep me');
+  assert.notEqual(cli(root, 'init', 'test/demo', '--example', '19').status, 0);
+  assert.equal(readFileSync(file, 'utf8'), 'keep me');
+  assert.equal(JSON.parse(readFileSync(join(root, 'agents/project.json'))).repository, null);
+  ok(cli(root, 'init', 'test/demo'));
+  assert.notEqual(cli(root, 'init', 'other/project').status, 0);
+  git(root, 'init', '-b', 'develop');
+  git(root, 'add', '.');
+  git(
+    root,
+    '-c',
+    'user.name=Demo',
+    '-c',
+    'user.email=demo@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-m',
+    'Initial',
+  );
+  assert.match(cli(root, 'start').stderr, /--live/);
+  assert.match(cli(root, 'discover', 'WORDS-01').stderr, /--live/);
+});
+test('fetch and push must point at the configured project', (t) => {
+  const root = ready(t);
+  t.mock.property(project, 'repository', 'example/words');
+  git(root, 'remote', 'add', 'origin', 'git@github.com:example/words.git');
+  checkOrigin(root);
+  git(root, 'remote', 'set-url', '--push', 'origin', 'https://github.com/example/other.git');
+  assert.throws(() => checkOrigin(root), /origin/);
+});
+
+test('replay verifies an unrelated merge without another model call and protects the approved diff', (t) => {
+  const root = ready(t);
+  ok(cli(root, 'inspect', 'WORDS-01'));
+  const code = `
+  import assert from 'node:assert/strict';
+  import {supervise,jobFile} from './tools/swarm/supervisor.mjs';
+  import {options,ports} from './tools/rehearsal.mjs';
+  import {directory,git,read} from './tools/swarm/evidence.mjs';
+  import {writeFileSync} from 'node:fs';
+  const root=process.cwd();
+  const job=()=>read(jobFile(directory(root),'WORDS-01'));
+  const services=ports();
+  await supervise(root,options,services);
+  const previous=job();
+  assert.equal(previous.phase,'ready');
+  writeFileSync('docs/unrelated.md','Unrelated content');
+  git(root,'add','docs/unrelated.md');
+  git(root,'commit','-m','Unrelated edit');
+  git(root,'update-ref','refs/remotes/origin/develop','HEAD');
+  const next=git(root,'rev-parse','HEAD').trim();
+  let verifications=0;
+  services.subscription=()=>{throw Error('Unexpected model call')};
+  const verify=services.verify;
+  services.verify=(...args)=>{verifications++;return verify(...args)};
+  await supervise(root,{resume:true},services);
+  assert.equal(job().phase,'ready');
+  assert.equal(job().base,next);
+  assert.equal(job().verified,previous.verified);
+  assert.equal(git(job().lease.path,'rev-parse','HEAD^').trim(),next);
+  assert.equal(verifications,1);
+ `;
+  ok(invoke(root, '--input-type=module', '-e', code));
+  const status = cli(root, 'status');
+  ok(status);
+  assert.equal(JSON.parse(status.stdout).tasks[0].phase, 'ready');
+  ok(cli(root, 'report', 'WORDS-01'));
+  ok(cli(root, 'close', 'WORDS-01'));
+});
+
+test('only tests travel into the base control and a mutation requires exactly one match', () => {
+  const files = { 'src/words.js': 'code', 'tests/words.test.js': 'assertions' };
+  assert.deepEqual(controlFiles(example, files), { 'tests/words.test.js': 'assertions' });
+  assert.throws(() => mutate('aaa', { find: 'a', replace: 'b' }), /exactly one/);
+  assert.equal(mutate('abc', { find: 'a', replace: 'b' }), 'bbc');
+});
+test('crashes, skipped tests and passing tests cannot satisfy the negative control', (t) => {
+  const root = scratch(t);
+  const script =
+    "import {inspectTest} from './tools/testing.mjs'; await inspectTest('case.test.js','.',true);";
+  writeFileSync(join(root, 'control.mjs'), script);
+  const prefix = "import test from 'node:test'; import assert from 'node:assert/strict';\n";
+  for (const code of [
+    "test('crash',()=>{throw Error('bad setup')})",
+    "test.skip('skip',()=>{})",
+    "test('empty',()=>{})",
+  ]) {
+    writeFileSync(join(root, 'case.test.js'), prefix + code);
+    assert.notEqual(invoke(root, 'control.mjs').status, 0);
+  }
+  writeFileSync(join(root, 'case.test.js'), prefix + "test('defect',()=>assert.equal(0,1))");
+  ok(invoke(root, 'control.mjs'));
+});
+
+test('the PR checker evaluates all commits against the queue from the target', (t) => {
+  const root = ready(t);
+  const base = git(root, 'rev-parse', 'HEAD').trim();
+  const rules = join(root, '..', 'rules');
+  git(root, 'worktree', 'add', '--detach', rules, base);
+  git(root, 'switch', '-c', 'issue/1-words-01');
+  const file = join(root, '..', 'event.json');
+  const evaluate = () => {
+    const head = git(root, 'rev-parse', 'HEAD').trim();
+    const pr = {
+      body: 'Refs #1\n\nDiscovery receipt ' + 'a'.repeat(64),
+      base: { ref: 'develop', sha: base },
+      head: { ref: 'issue/1-words-01', sha: head },
+    };
+    writeFileSync(file, JSON.stringify({ pull_request: pr }));
+    return spawnSync(process.execPath, [join(rules, 'tools/check-pr.mjs')], {
+      cwd: root,
+      env: { ...process.env, GITHUB_EVENT_PATH: file },
+      encoding: 'utf8',
+    });
+  };
+  writeFileSync(join(root, 'src/words.js'), 'export const countWords = () => 1;\n');
+  git(root, 'commit', '-am', 'Feature (#1)');
+  ok(evaluate());
+  writeFileSync(join(root, 'agents/queue.json'), '[]\n');
+  git(root, 'commit', '-am', 'Change setup (#1)');
+  assert.match(evaluate().stderr, /outside the assigned/);
+  git(root, 'restore', '--source=' + base, '--', 'agents/queue.json');
+  git(root, 'commit', '-am', 'Put setup back (#1)');
+  assert.match(evaluate().stderr, /outside the assigned/);
+});
