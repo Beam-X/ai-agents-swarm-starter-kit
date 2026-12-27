@@ -1,0 +1,20 @@
+{
+  "id": "WORDS-01",
+  "issue": 1,
+  "role": "builder",
+  "writer": "claude",
+  "dependencies": [],
+  "playbooks": ["verification"],
+  "objective": "Count words across tabs and line breaks in pasted text.",
+  "inputs": "Read the word-count goal, the existing counter and its current tests.",
+  "scope": ["src/words.js", "tests/words.test.js"],
+  "evidence": "Three words separated by a tab and a newline count as three. Whitespace alone counts as zero. Existing examples still pass.",
+  "automation": {
+    "required": ["docs/goal.md", "src/words.js"],
+    "context": ["tests/words.test.js"],
+    "tests": ["tests/words.test.js"],
+    "check": "Cover mixed whitespace and blank input with assertions on countWords.",
+    "commit": "Count words across tabs and line breaks",
+    "control": "base"
+  }
+}
