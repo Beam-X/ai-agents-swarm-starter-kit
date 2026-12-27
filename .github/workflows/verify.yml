@@ -1,0 +1,85 @@
+name: Verify
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  merge_group:
+  push:
+    branches: [develop, main]
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: verify-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    name: Swarm checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CI: "true"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # A pull request must not relax the rules that judge it, so they come from its target revision.
+      - name: Load the pull request rules from the target revision
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git cat-file -e "$BASE_SHA^{commit}"
+          if git cat-file -e "$BASE_SHA:tools/check-pr.mjs" 2>/dev/null; then
+            git worktree add --detach "$RUNNER_TEMP/rules" "$BASE_SHA"
+          else
+            # The first kit PR and first release can target the initial README-only commit.
+            test "$(git ls-tree --name-only "$BASE_SHA")" = README.md
+            git worktree add --detach "$RUNNER_TEMP/rules" HEAD
+          fi
+      - name: Check PR target, task branch and commit subjects
+        if: github.event_name == 'pull_request'
+        id: task
+        run: |
+          issue=$(node "$RUNNER_TEMP/rules/tools/check-pr.mjs")
+          echo "issue=$issue" >> "$GITHUB_OUTPUT"
+      - name: Verify the issue is open and is not another pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.task.outputs.issue }}
+        run: |
+          [[ "$ISSUE" =~ ^[1-9][0-9]*$ ]]
+          state=$(gh api "repos/$GITHUB_REPOSITORY/issues/$ISSUE" --jq 'if .pull_request then "pr" else .state end')
+          if [[ "$state" != open ]]; then
+            echo "::error::Reference an open issue in this repository. Received #$ISSUE ($state)."
+            exit 1
+          fi
+      - name: Scan every commit for secrets
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          # Ignore any scanner settings, allow comments and Git attributes in the scanned repository.
+          GITLEAKS_CONFIG_TOML: |
+            [extend]
+            useDefault = true
+        run: |
+          archive="$RUNNER_TEMP/gitleaks.tar.gz"
+          curl --fail --silent --show-error --location --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v$VERSION/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "$SHA256  $archive" | sha256sum --check
+          tar --extract --file "$archive" --directory "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
+            --gitleaks-ignore-path /dev/null --log-opts="--text --full-history --all" .
+      - name: Verify the disposable runner and a failing control
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node swarm.js prepare
+          node swarm.js smoke --branch "${GITHUB_HEAD_REF:-unassigned}" --base "${BASE_SHA:-HEAD}"
+      - name: Run the tests, mutations and offline demo
+        run: npm run verify
