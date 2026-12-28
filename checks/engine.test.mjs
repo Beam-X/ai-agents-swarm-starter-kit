@@ -58,6 +58,7 @@ function harness(replies) {
         assert.ok(prompt.includes(proposal.success));
         // Rules, the playbook and the required result must reach the automated writer.
         assert.match(prompt, /## Limits[\s\S]*# Check the change[\s\S]*Cover mixed whitespace/);
+        assert.match(prompt, /inside each named test.*beforeEach/);
       }
       const next = replies.shift();
       if (next instanceof Error) throw next;

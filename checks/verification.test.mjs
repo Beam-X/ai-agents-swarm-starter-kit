@@ -157,6 +157,19 @@ test('missing class methods, result fields and CommonJS exports count only in na
   await assert.rejects(inspectTest(file, root, true, [calc]), /passed|exercise/);
 });
 
+test('only a failure inside a named test counts for a new constructor', async (t) => {
+  const { root, put } = fixture(t);
+  const imports = prefix + "import {Cart} from '../src/words.mjs';\n";
+  const detect = () => inspectTest(file, root, true, [lib]);
+  put(file, imports + "let cart; test.beforeEach(() => { cart = new Cart(); });\n" +
+    "test('empty cart', () => assert.equal(cart.size, 0));");
+  await assert.rejects(detect(), /setup/);
+  put(file, imports + "test('empty cart', () => assert.equal(new Cart().size, 0));");
+  assert.match(await detect(), /empty cart/);
+  put(lib, 'export class Cart { size = 0; }');
+  await inspectTest(file, root);
+});
+
 test('a base comparison rejects timeouts and a stub cannot conceal a setup failure or skip', async (t) => {
   const { root, put } = fixture(t);
   for (const body of [
