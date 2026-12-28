@@ -124,13 +124,13 @@ export async function verify(root, job, signal, progress) {
   }
   const task = queue.find((t) => t.id === job.id);
   const control = job.control ?? controlFiles(task, job.files);
+  const changed = job.changed ?? Object.keys(job.control ?? job.files).filter((path) => !testAsset(path));
   for (const [mode, files, label] of [
     ['verify', job.files, 'project checks'],
     ['control', control, 'negative control'],
   ]) {
     let result;
     try {
-      const changed = Object.keys(job.control ?? job.files).filter((path) => !testAsset(path));
       const originalTests = mode === 'verify' ? job.originalTests : undefined;
       result = await inContainer(image, { id: job.id, mode, files, changed, originalTests }, { signal });
     } catch (error) {
@@ -161,15 +161,20 @@ export function smokeJob(root, head, branch, base) {
   if (!task) return { base: head, id: null, files: {}, control: {} };
   const start = git(root, 'merge-base', base, head).trim();
   const control = {};
+  const changed = [];
   const originalTests = {};
   const paths = gitPaths(root, 'diff', '--no-renames', '--name-only', '-z', start, head, '--');
   for (const path of paths) {
     if (scopeViolations([path], task.scope).length) continue;
-    if (!testAsset(path) && task.automation.control !== 'base') continue;
+    if (!testAsset(path)) {
+      // Original tests need the paths even when a mutation keeps the candidate source.
+      changed.push(path);
+      if (task.automation.control !== 'base') continue;
+    }
     const previous = testAsset(path) ? originalTests : control;
     previous[path] = git(root, 'ls-tree', '--name-only', start, '--', path).trim()
       ? git(root, 'show', `${start}:${path}`)
       : null;
   }
-  return { base: head, id: task.id, files: {}, control, originalTests };
+  return { base: head, id: task.id, files: {}, control, changed, originalTests };
 }

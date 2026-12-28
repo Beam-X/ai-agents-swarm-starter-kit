@@ -53,8 +53,15 @@ test('a checkout above 40 MB reaches Docker in full and a surviving control refu
   const calls = output('calls').split('\n').map((line) => JSON.parse(line));
   assert.deepEqual(calls.map((entry) => entry.mode), ['verify', 'control']);
   assert.deepEqual(calls[0].files, files);
+  assert.deepEqual(calls[0].changed, ['src/words.mjs']);
   assert.deepEqual(calls[1].files, tests);
   assert.deepEqual(calls[1].changed, ['src/words.mjs']);
+  // The merged CI image needs no file overlay for a mutation.
+  await verify(root, { base, id: 'WORDS-01', files: {}, control: {}, changed: ['src/words.mjs'] },
+    undefined, () => {});
+  const replay = JSON.parse(output('calls').split('\n').at(-2));
+  assert.equal(replay.mode, 'verify');
+  assert.deepEqual(replay.changed, ['src/words.mjs']);
 });
 
 test('the demo uses the example image and passes Docker settings only to the Docker rehearsal', (t) => {

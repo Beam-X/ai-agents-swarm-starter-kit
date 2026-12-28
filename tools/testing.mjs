@@ -42,7 +42,7 @@ export function suite(cwd = '.', required = []) {
 }
 
 // Node reports module loading errors on stderr, before it registers any named test.
-// Only a candidate that passed verification can reach the base control. Match its exact paths.
+// Only comparisons can use stubs, and only for the exact implementation paths that changed.
 function missingAPI(stderr, cwd, changed) {
   const missing = /^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module '([^'\n]+)' imported from /m.exec(stderr);
   if (missing && !existsSync(missing[1])) {
@@ -122,7 +122,8 @@ async function testCases(file, cwd, { changed = [], strict = true, original = fa
     const { rows, missing } = await collect(file, cwd, { changed, stubs, strict, original });
     if (!missing) {
       if (strict && !rows.length) throw Error('Missing test results for ' + file);
-      if (stubs.length) {
+      // The retirement list matches original test names exactly. Annotate only control logs.
+      if (stubs.length && !original) {
         const api = stubs.map(({ path, name }) => relative(cwd, path) + (name ? '#' + name : ''));
         for (const row of rows) if (row.failed) row.name += ` (${api.join(', ')})`;
       }
@@ -130,19 +131,23 @@ async function testCases(file, cwd, { changed = [], strict = true, original = fa
     }
     // Linking reports only the first absent export. Bound retries and require progress.
     if (stubs.length >= 16 || stubs.some((s) => s.path === missing.path && s.name === missing.name))
-      throw Error(`${file} could not load the base API. Check test setup.`);
+      throw Error(`${file} could not load the changed API for comparison. Check test setup.`);
     stubs.push(missing);
   }
 }
 
 // Each worker starts one isolated test file at a time. Keep cases attributed to the
 // entry file even when a shared helper registers them. Drain workers before restoring files.
-export async function projectCases(files, { required = [], original = false } = {}) {
+export async function projectCases(files, options = {}) {
+  const { required = [], original = false, changed = [], retiredTests = [] } = options;
   const pending = files.values();
   const results = new Map();
   async function worker() {
     for (const file of pending) {
-      const rows = await testCases(file, '.', { strict: required.includes(file), original });
+      const replay = original && retiredTests.some((entry) => entry.path === file);
+      const rows = await testCases(file, '.', {
+        strict: required.includes(file), original, changed: replay ? changed : [],
+      });
       const failed = rows.find((row) => row.failed);
       if (!original && failed)
         throw Error(`${file} failed in ${failed.name}\n${failed.message ?? ''}`);

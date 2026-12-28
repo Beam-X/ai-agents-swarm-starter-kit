@@ -1,4 +1,4 @@
-// Preloaded only in a base-control child. Leave both the checkout and old exports intact.
+// Preloaded only for comparisons. Leave the checkout and existing exports intact.
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -16,7 +16,7 @@ for (const { path, format, name } of entries) {
   files.set(url, file);
 }
 
-const stub = 'function () { throw new Error("Missing implementation on base") }';
+const stub = 'function () { throw new Error("Missing implementation in this revision") }';
 registerHooks({
   resolve(specifier, context, next) {
     if (context.parentURL?.startsWith('file:') && /^\.{1,2}\//.test(specifier)) {

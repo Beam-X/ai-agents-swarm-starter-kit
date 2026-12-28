@@ -71,6 +71,8 @@ The verifier ignores previously skipped and pending cases when comparing version
 
 The path must be assigned and named in `automation.tests`. The writer and reviewer see the exception, and the published PR includes the case and reason. Unused exceptions fail verification. Add a replacement test for the approved behavior.
 
+If a function is renamed or removed, keep its original test name in `retiredTests`. When replaying that file, the verifier can supply a throwing stub for the missing export in a changed implementation file. It checks every original case against the approved names. Other failures and errors in setup still stop verification. The candidate tests run against the real implementation.
+
 **Tests for existing behavior.** Describe one precise defect in `agents/mutations.json` and set `automation.control` to its key. This example applies to the sample counter before the whitespace change.
 
 ```json

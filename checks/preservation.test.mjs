@@ -22,6 +22,15 @@ function stage(root, mode, files = {}, options = {}) {
   return invoke(root, 'stage.mjs', JSON.stringify({ id: example.id, mode, files, ...options }));
 }
 
+function smokeJob(root) {
+  const script = `
+    import {smokeJob} from './tools/swarm/sandbox.mjs';
+    console.log(JSON.stringify(smokeJob('.', 'HEAD', 'issue/1-words-01', 'HEAD^')));`;
+  const smoke = invoke(root, '--input-type=module', '-e', script);
+  ok(smoke);
+  return JSON.parse(smoke.stdout);
+}
+
 test('replacing tests cannot hide a removed case or a weakened assertion', (t) => {
   for (const action of ['delete', 'weaken', 'rename']) {
     const root = ready(t);
@@ -56,6 +65,97 @@ test('only an explicit planned test change with an issue reason can retire a cas
   ok(stage(root, 'verify', { [source]: broken, [path]: next }));
 });
 
+function renamedExport(t) {
+  const root = ready(t);
+  const keep = load(root, source);
+  const cases = load(root, path);
+  const retirement = { path, name: 'counts lines', reason: 'Use lineCount as the public API for line totals.' };
+  const original = cases + "import {countLines} from '../src/words.mjs';\n" +
+    "test('counts lines', () => assert.equal(countLines('a\\nb'), 2));\n";
+  const files = {
+    [source]: keep + "export const lineCount = text => text.split('\\n').length;\n",
+    [path]: cases + "import {lineCount} from '../src/words.mjs';\n" +
+      "test('line total', () => assert.equal(lineCount('a\\nb'), 2));\n",
+  };
+  writeFileSync(join(root, source), files[source].replace('lineCount', 'countLines'));
+  writeFileSync(join(root, path), original);
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([{ ...example, retiredTests: [retirement] }]));
+  return { root, original, files };
+}
+
+test('a reviewed export rename preserves original case names and control diagnostics', (t) => {
+  const { root, original, files } = renamedExport(t);
+  ok(invoke(root, '--test', path));
+  const changed = [source];
+  // On the base, the new test must exercise the replacement function.
+  const control = stage(root, 'control', { [path]: files[path] }, { changed });
+  ok(control);
+  assert.match(control.stdout, /line total.*#lineCount/);
+  writeFileSync(join(root, path), original);
+  ok(stage(root, 'verify', files, { changed }));
+  assert.equal(load(root, source), files[source]);
+});
+
+test('CI replays approved removals even when a mutation keeps the new code in place', (t) => {
+  const { root, files } = renamedExport(t);
+  const [task] = JSON.parse(load(root, 'agents/queue.json'));
+  task.automation.control = 'extra-line';
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  writeFileSync(join(root, 'agents/mutations.json'), JSON.stringify({
+    'extra-line': { path: source, find: "split('\\n').length", replace: "split('\\n').length + 1" },
+  }));
+  git(root, 'commit', '-am', 'Assign the rename and a line count mutation');
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
+  git(root, 'commit', '-am', 'Rename the public function');
+  const job = smokeJob(root);
+  assert.deepEqual(job.control, {});
+  assert.deepEqual(job.changed, [source]);
+  ok(stage(root, 'verify', job.files, { changed: job.changed, originalTests: job.originalTests }));
+  writeFileSync(join(root, path), files[path]);
+  const control = stage(root, 'control', job.control, { changed: job.changed });
+  ok(control);
+  assert.match(control.stdout, /Detected defect in line total/);
+});
+
+test('a retirement covers only its original case and cannot excuse another broken export', (t) => {
+  const { root, original, files } = renamedExport(t);
+  const changed = [source];
+  const result = stage(root, 'verify', {
+    [source]: files[source].replace('return text.split', 'if (!text) return 1; return text.split'),
+    [path]: files[path].replace("countWords(''), 0", "countWords(''), 1"),
+  }, { changed });
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(old), result.stderr);
+  assert.doesNotMatch(result.stderr, /counts lines \(original case failed\)/);
+  writeFileSync(join(root, path), original);
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([example]));
+  const unapproved = stage(root, 'verify', files, { changed });
+  assert.notEqual(unapproved.status, 0);
+  assert.match(unapproved.stderr, /setup/);
+  assert.match(unapproved.stderr, /countLines/);
+});
+
+test('retirement stubs never apply to candidate tests, unrelated imports or setup failures', (t) => {
+  const { root, original, files } = renamedExport(t);
+  const changed = [source];
+  const stale = stage(root, 'verify', {
+    ...files, [path]: files[path] + "import {countLines} from '../src/words.mjs';",
+  }, { changed });
+  assert.notEqual(stale.status, 0);
+  assert.match(stale.stderr, /setup/);
+  for (const extra of ["import '../src/unrelated.mjs';", "countLines('before tests');"]) {
+    writeFileSync(join(root, path), original + extra);
+    const result = stage(root, 'verify', files, { changed });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /setup/);
+  }
+  for (const invalid of ['src/unrelated.mjs', path]) {
+    const result = stage(root, 'verify', files, { changed: [invalid] });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Invalid implementation paths/);
+  }
+});
+
 test('CI restores original tests for verification and preserves helper and fixture changes for control', (t) => {
   const root = ready(t);
   const helper = 'tests/cases.js';
@@ -73,12 +173,7 @@ test('CI restores original tests for verification and preserves helper and fixtu
   for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
   git(root, 'add', '.');
   git(root, 'commit', '-m', 'Change the counter');
-  const script = `
-    import {smokeJob} from './tools/swarm/sandbox.mjs';
-    console.log(JSON.stringify(smokeJob('.', 'HEAD', 'issue/1-words-01', 'HEAD^')));`;
-  const smoke = invoke(root, '--input-type=module', '-e', script);
-  ok(smoke);
-  const job = JSON.parse(smoke.stdout);
+  const job = smokeJob(root);
   assert.deepEqual(Object.keys(job.control), [source]);
   assert.deepEqual(job.originalTests, { [path]: before, [data]: null, [helper]: null });
   ok(stage(root, 'control', job.control));

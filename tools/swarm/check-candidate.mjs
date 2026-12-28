@@ -39,7 +39,7 @@ function apply(files, allowRemoval) {
 
 // Original tests run in fresh Node processes against the candidate implementation.
 // Compare names as a multiset so replacing a case or dropping a duplicate is visible.
-async function verifyTests(task, originals) {
+async function verifyTests(task, originals, changed) {
   const { tests } = task.automation;
   const files = projectTests('.', tests);
   const candidate = await projectCases(files, { required: tests });
@@ -47,8 +47,8 @@ async function verifyTests(task, originals) {
   const compare = (assets.some((path) => !isTest(path)) ? files : assets)
     .filter((path) => originals[path] !== null);
   apply(originals, true);
-  const previous = await projectCases(compare, { original: true });
   const allowed = [...(task.retiredTests ?? [])];
+  const previous = await projectCases(compare, { original: true, changed, retiredTests: allowed });
   const problems = [];
   for (const path of compare) {
     const current = candidate.get(path).map((row) => row.name);
@@ -65,12 +65,16 @@ async function verifyTests(task, originals) {
   if (allowed.length) throw Error('Unused test retirement: ' + allowed[0].name);
 }
 
-export async function check({ id, mode, files, check, path, changed = [], originalTests = {} }) {
+export async function check({ id, mode, files, check, path, changed, originalTests = {} }) {
   plan();
   if (mode === 'smoke') return exercise();
   const task = queue.find((t) => t.id === id);
   if (!task?.automation || !files || scopeViolations(Object.keys(files), task.scope).length)
     throw Error('Unknown task or files outside its scope');
+  changed ??= mode === 'verify' ? Object.keys(files).filter((name) => !testAsset(name)) : [];
+  if (!Array.isArray(changed) || changed.some((name) => typeof name !== 'string' || testAsset(name)) ||
+      scopeViolations(changed, task.scope).length)
+    throw Error('Invalid implementation paths');
   if (mode === 'verify') {
     // CI starts with the merged checkout and supplies the old files. Live jobs start on the base.
     const paths = Object.keys(originalTests);
@@ -87,7 +91,7 @@ export async function check({ id, mode, files, check, path, changed = [], origin
     return;
   }
   const { tests, control } = task.automation;
-  if (mode === 'verify') return verifyTests(task, originalTests);
+  if (mode === 'verify') return verifyTests(task, originalTests, changed);
   if (mode !== 'control') throw Error('Unknown mode');
   if (control !== 'base') {
     const change = mutations[control];
@@ -96,8 +100,6 @@ export async function check({ id, mode, files, check, path, changed = [], origin
     writeFileSync(file, mutate(readFileSync(file, 'utf8'), change));
   }
   const implementation = control === 'base' ? changed : [];
-  if (scopeViolations(implementation, task.scope).length || implementation.some(testAsset))
-    throw Error('Invalid implementation paths');
   for (const test of tests)
     console.log('Detected defect in', await inspectTest(test, '.', true, implementation));
 }
