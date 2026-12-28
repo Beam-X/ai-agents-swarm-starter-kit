@@ -1,12 +1,18 @@
 # AI Agents Swarm Starter Kit
 
-**Build software with a swarm of AI agents.** Give the team a goal, a few examples and a clear boundary. One agent studies the code, another checks the plan, and a writer and reviewer work through a tested change. You decide the product questions and when to publish.
+**Rebuild legacy software one verified change at a time.** The goal is to support rebuilds across languages and frameworks. Today the kit coordinates a team of agents on a scoped JavaScript task. One agent studies the evidence, another checks the plan, and a writer and reviewer work through a tested change. You decide what to preserve or change and when to publish.
 
 [Try it offline](#try-it-offline) · [Set up a project](docs/getting-started.md) · [Run the swarm](docs/operations.md) · [Adapt the kit](docs/adapting.md)
 
+## What works today
+
+- The verifier runs Node’s built-in test runner on JavaScript under `tests/`. The image has no installed project dependencies.
+- Live tasks use GitHub issues, `develop` for staging and `main` for releases. They require Docker, GitHub CLI and subscription sign-ins for both Claude Code and Codex.
+- You select the tracked source files and approve a task queue. The kit checks changes against that repository. Mapping a separate legacy system, recording its behavior, comparing outputs and migrating data are future work.
+
 ## Try it offline
 
-Use **Node.js 24.2+** and **Git** on macOS, Linux or WSL. There is no dependency install, model login or API key for this exercise.
+Use **Node.js 24.2+** and **Git** on macOS, Linux or WSL. There is no dependency install, model login or API key for this exercise. These commands use the release on `main`. If you're reviewing the first release, follow the [PR checkout instructions](https://github.com/Beam-X/ai-agents-swarm-starter-kit/pull/2) instead.
 
 ```sh
 git clone https://github.com/Beam-X/ai-agents-swarm-starter-kit.git

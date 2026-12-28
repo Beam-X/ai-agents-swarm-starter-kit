@@ -235,3 +235,20 @@ test('unsupported Node versions fail both the CLI and direct verification script
     assert.match(result.stderr, /Node.js 24\.2/);
   }
 });
+
+test('published tasks direct review fixes to the existing PR after the worktree closes', (t) => {
+  const root = ready(t);
+  const dir = join(root, '.git/agent-swarm/jobs');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'WORDS-01.json');
+  const job = {
+    id: 'WORDS-01', phase: 'published', pr: 'https://github.com/example/words/pull/42',
+    lease: { branch: 'issue/1-words-01' },
+  };
+  writeFileSync(file, JSON.stringify(job));
+  const result = cli(root, 'retry', job.id);
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(job.pr));
+  assert.match(result.stderr, /docs\/operations.md/);
+  assert.deepEqual(JSON.parse(readFileSync(file)), job);
+});

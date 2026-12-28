@@ -125,10 +125,14 @@ export function retry(root, id) {
     release(dir);
   }
 }
+const reviewFixes = (job) =>
+  `${job.id} is published. Continue review fixes on ${job.pr} using the same branch. See docs/operations.md under Changes requested after publication.`;
+
 function renew(root, dir, id) {
   const job = read(jobFile(dir, id));
+  if (job?.phase === 'published') throw Error(reviewFixes(job));
   const gone = !!job && closed(root, job);
-  if (!job || job.phase === 'published' || (job.phase !== 'blocked' && !gone))
+  if (!job || (job.phase !== 'blocked' && !gone))
     throw Error('Only a blocked or closed task needs a retry');
   const base = git(root, 'rev-parse', 'HEAD').trim();
   const task = eligible(id);
@@ -316,7 +320,8 @@ export async function run(
       try {
         const saved = read(file);
         if (!batch.discoveryOnly && finished(root, saved)) {
-          if (saved.phase !== 'published')
+          if (saved.phase === 'published') console.log(reviewFixes(saved));
+          else
             console.log(
               `${id} was closed after its commit. Use node swarm.mjs retry ${id} to repeat it.`,
             );

@@ -6,7 +6,11 @@ Keep the coordination code together until you need to update multiple independen
 
 Start on an issue branch in a clean clone. Bring over `swarm.mjs`, `tools/`, `agents/`, `checks/` and `examples/word-count/`. Merge the package scripts, ignore rules, agent guidance and CI into your existing files. Preserve your repository's own policies and license. Use Node.js 24.2 or newer to run the coordinator. Keep the two headings `## Feature tests` and `## Limits` in `AGENTS.md` because the coordinator includes those sections in the coding prompts. Keep the verification playbook and sample for the offline tests.
 
+Leave a CommonJS project's package type in place. The coordinator and example use `.mjs`, and the offline demo writes a separate package manifest in its temporary checkout. Keep your existing application tests in CI. The starter can only verify the layouts and dependencies supported by its test runner and image.
+
 The default layout uses `src/` for application code, `tests/` for project tests and `checks/` for tests of the coordinator itself. Use dedicated writable directories. Keep agent configuration, CI, tests of the coordinator and business decisions outside those directories. The coordinator expects a GitHub origin and the branches `develop` and `main`.
+
+When the target branch has no `tools/check-pr.mjs`, CI warns and loads the proposed rules for that first adoption PR. This also applies to the first release from `develop` into an existing `main`. Have a separate reviewer inspect the proposed workflow, rule loader, test adapter and permissions before merging. Once the target has a checker, CI loads it from the exact target revision, even if the PR modifies or removes it.
 
 ## Configuration
 
@@ -28,7 +32,7 @@ Start with the complete [word-count entry](../examples/word-count/task.json). Pu
 - Describe the user, desired outcome, inputs and a testable result. Keep acceptance expectations independent of the proposed code.
 - Pick `claude` or `codex` as `writer`. The other client reviews the code. Discovery always starts with Claude and gets a separate Codex audit.
 - Use individual files or subdirectories such as `src/parser` for `scope`. Each automated path must be under a writable root. Keep unrelated tasks disjoint. Deleting files, changing permissions, editing hidden files or changing tool settings needs a separate maintenance change.
-- Put tracked product rules and relevant code under `automation.required`. Both agents must cite every required file by line and exact excerpt. Put optional tests and callers under `automation.context`. Keep evidence small and sanitized.
+- Put tracked product rules and relevant code under `automation.required`. Both agents must cite every required file by line and exact excerpt. Put optional tests and callers under `automation.context`. Run `node swarm.mjs inspect TASK` before dispatch. The serialized packet has 33,744 characters available after reserving room for both responses. If the check names oversized files, select fewer sources or add a smaller, sanitized contract.
 - Name every test file under `automation.tests`. Each must exercise the change. A protected test outside scope must already be in the evidence. Use the same test paths in the reviewed assignment.
 - Set `automation.check` to the behavior to verify and `automation.commit` to a short imperative subject. The coordinator appends the issue reference.
 
@@ -47,7 +51,19 @@ Only use IDs that exist in the queue. Keep each ID in one register at most. A de
 
 ## Choose a negative control
 
-**Feature or bug fix.** Use `"control": "base"`. The verifier runs the candidate and then runs its tests on the original version of the application in a fresh container. Each named file must fail by assertion there. Use an existing entry point so a missing module cannot be mistaken for a useful regression.
+**Feature or bug fix.** Use `"control": "base"`. The verifier first checks the candidate. A fresh container then runs the new tests, helpers and fixtures from `tests/` against the original implementation. Each required file must detect the missing behavior. Prefer a failing assertion. The control also accepts a missing module or named export at a changed implementation path, or a named regression that throws in the changed implementation. Unrelated import errors, setup failures, empty test files, timeouts and skips do not count.
+
+**Existing coverage.** Keep original test names and behavior. When a test file changes, the verifier also runs the original cases against the new code. A helper or fixture change triggers a comparison across the whole test directory. A missing case or broken assertion stops verification. An intentional change needs a separate planning review and a reason on the issue. Put a list like this at the top level of the task and regenerate the issue text before dispatch.
+
+```json
+{
+  "retiredTests": [
+    { "path": "tests/prices.test.mjs", "name": "rounds each item", "reason": "The approved rule now rounds only the invoice total." }
+  ]
+}
+```
+
+The path must be assigned and named in `automation.tests`. The writer and reviewer see the exception, and the published PR includes the case and reason. Unused exceptions fail verification. Add a replacement test for the approved behavior.
 
 **Tests for existing behavior.** Describe one precise defect in `agents/mutations.json` and set `automation.control` to its key. This example applies to the sample counter before the whitespace change.
 
@@ -65,9 +81,9 @@ The match must occur once. Only the disposable copy is changed. Each required te
 
 ## Use another language or test framework
 
-The coordinator is JavaScript. The included project adapter supports Node tests named `tests/**/*.test.js`, `.test.mjs` or `.test.cjs`. For another stack, change the following together in a reviewed tools PR.
+The coordinator is JavaScript. The included project adapter supports Node tests named `tests/**/*.test.js`, `.test.mjs` or `.test.cjs`. The runner reports unsupported JavaScript and TypeScript `.test` and `.spec` files, including those outside `tests/`. It excludes dependencies, generated `dist/` and `coverage/` output, the bundled example and the coordinator checks run by `npm test`. For another stack, change the following together in a reviewed tools PR.
 
-1. Teach [the planner](../agents/plan.mjs) and [discovery validator](../agents/discovery.mjs) the test path conventions. Update the writable roots.
+1. Teach [the planner](../agents/plan.mjs) and [discovery validator](../agents/discovery.mjs) the test path conventions. Update the writable roots and the protected settings in [the candidate check](../tools/swarm/candidate.mjs).
 2. Adapt [the test runner](../tools/testing.mjs) and [container checks](../tools/swarm/check-candidate.mjs). Keep the commands in trusted code. Require a real assertion failure for the negative run.
 3. Install pinned dependencies during [image construction](../tools/swarm/Dockerfile). The live test containers have no network. Adapt [the sandbox](../tools/swarm/sandbox.mjs) and [workspace tool list](../tools/swarm/workspace.mjs) if you need additional checks.
 4. Add success, defect, setup failure, skipped-test and scope tests. Keep the offline demo isolated from your live queue. Update CI and verify the first small task before increasing concurrency.
