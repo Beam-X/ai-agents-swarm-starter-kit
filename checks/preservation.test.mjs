@@ -83,3 +83,30 @@ test('CI restores original tests for verification and preserves helper and fixtu
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes(old), result.stderr);
 });
+
+test('the manual PR draft carries the planned reason and original test name', (t) => {
+  const root = ready(t);
+  const task = { ...example, retiredTests: [change] };
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  git(root, 'commit', '-am', 'Approve one changed requirement');
+  git(root, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  const script = `
+    import {evidence, git, proofFile, save} from './tools/swarm/evidence.mjs';
+    import {discovery} from './tools/rehearsal.mjs';
+    import {approval} from './agents/discovery.mjs';
+    import {queue} from './agents/plan.mjs';
+    const packet = evidence('.', git('.', 'rev-parse', 'HEAD').trim(), queue[0]);
+    const {proposal, review} = discovery(packet);
+    save(proofFile('.', queue[0].id), approval(packet, proposal, review));`;
+  ok(invoke(root, '--input-type=module', '-e', script));
+  const lease = invoke(root, 'tools/agents.mjs', 'start', task.id);
+  ok(lease);
+  const work = JSON.parse(lease.stdout).path;
+  writeFileSync(join(work, source), broken);
+  writeFileSync(join(work, path), load(root, path).replace(old, 'replacement') + tab);
+  git(work, 'commit', '-am', 'Implement the approved change (#1)');
+  const draft = invoke(root, 'tools/agents.mjs', 'pr', task.id);
+  ok(draft);
+  assert.ok(draft.stdout.includes(old));
+  assert.ok(draft.stdout.includes(change.reason));
+});

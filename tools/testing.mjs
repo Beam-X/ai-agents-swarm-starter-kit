@@ -1,7 +1,7 @@
 // Adapt this module and the verifier image together for another test runner.
 import { spawnSync } from 'node:child_process';
 import { existsSync, globSync } from 'node:fs';
-import { relative, resolve } from 'node:path';
+import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { run } from 'node:test';
 import { isTest } from '../agents/plan.mjs';
@@ -36,13 +36,21 @@ export function suite(cwd = '.', required = []) {
   if (result.status !== 0) throw Error('Project tests failed');
 }
 
-// Node reports ESM link errors on stderr, before it registers any named test.
+// Node reports module loading errors on stderr, before it registers any named test.
 // Only a candidate that passed verification can reach the base control. Match its exact paths.
 function missingAPI(stderr, cwd, changed) {
   const missing = /^Error \[ERR_MODULE_NOT_FOUND\]: Cannot find module '([^'\n]+)' imported from /m.exec(stderr);
   if (missing && !existsSync(missing[1])) {
     const path = relative(cwd, missing[1]);
     if (changed.includes(path)) return `new module ${path}`;
+  }
+  const cjs = /^Error: Cannot find module '(\.{1,2}\/[^'\n]+)'\nRequire stack:\n- (.+)$/m.exec(stderr);
+  if (cjs) {
+    const request = resolve(dirname(cjs[2]), cjs[1]);
+    for (const suffix of ['', '.js', '.json', '/index.js']) {
+      const path = relative(cwd, request + suffix);
+      if (changed.includes(path) && !existsSync(request + suffix)) return `new module ${path}`;
+    }
   }
   const origin = /^(file:\/\/[^\n]+):\d+$/m.exec(stderr);
   const link = /^SyntaxError: The requested module '(\.{1,2}\/[^'\n]+)' does not provide an export named '([^'\n]+)'/m.exec(stderr);

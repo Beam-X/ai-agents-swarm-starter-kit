@@ -91,3 +91,15 @@ test('the base keeps test helpers and data but never new production code', () =>
   assert.deepEqual(controlFiles(example, changed), tests);
   assert.deepEqual(controlFiles({ automation: { control: 'mutant' } }, changed), changed);
 });
+
+test('a CommonJS control recognizes only a module added by this task', async (t) => {
+  const { root, put } = fixture(t);
+  const cjs = 'tests/new.test.cjs';
+  const added = 'src/new.cjs';
+  put(cjs, "const {test} = require('node:test'); const count = require('../src/new.cjs');\n" +
+    "test('works', () => require('node:assert/strict').equal(count(), 1));");
+  await assert.rejects(inspectTest(cjs, root, true, ['src/different.cjs']), /setup/);
+  assert.match(await inspectTest(cjs, root, true, [added]), /src\/new.cjs/);
+  put(added, 'module.exports = () => 1;');
+  await inspectTest(cjs, root);
+});

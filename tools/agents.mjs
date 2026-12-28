@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { handoff } from '../agents/discovery.mjs';
-import { brief, issueText, plan, queue, scopes, scopeViolations, state } from '../agents/plan.mjs';
+import { brief, issueText, plan, queue, retirements, scopes, scopeViolations, state } from '../agents/plan.mjs';
 import { checkSubjects, link, taskBranch } from '../agents/workflow.mjs';
 import {
   clean,
@@ -215,6 +215,7 @@ async function main([action = 'list', id, ...extra]) {
             `Discovery receipt ${proof.receipt}`,
             `Base \`${lease.base}\` · candidate \`${result.head}\` · scope \`${scopes(task.scope).join(', ')}\``,
             `Acceptance target: ${task.evidence}`,
+            ...retirements(task),
             '## Evidence',
             '- Automated test paths, cases and before/after results for each change',
             '- Changes and behavior observed\n- Checks run and skipped, results and evidence links\n- Remaining risks and recovery steps\n- Independent review and required decisions',
