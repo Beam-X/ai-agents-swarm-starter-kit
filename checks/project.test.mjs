@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { project, validRepo } from '../agents/config.mjs';
 import { plan, scopeViolations } from '../agents/plan.mjs';
 import { pullRequestIssue, checkSubjects, checkDiscovery } from '../agents/workflow.mjs';
-import { exampleCheckout } from '../tools/demo.mjs';
+import { cli, invoke, ok, ready, scratch } from './fixture.mjs';
 import { example } from '../tools/init.mjs';
 import { git } from '../tools/swarm/evidence.mjs';
 import { clientArgs } from '../tools/swarm/clients.mjs';
@@ -16,36 +15,6 @@ import { checkOrigin } from '../tools/swarm/delivery.mjs';
 import { mutate } from '../tools/mutations.mjs';
 
 const empty = { accepted: {}, blocked: {} };
-function scratch(t) {
-  const parent = mkdtempSync(join(tmpdir(), 'swarm-project-'));
-  t.after(() => rmSync(parent, { recursive: true, force: true }));
-  return exampleCheckout(parent);
-}
-const invoke = (cwd, ...args) => {
-  const env = {
-    PATH: process.env.PATH,
-    HOME: cwd,
-    TMPDIR: tmpdir(),
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    GIT_CONFIG_NOSYSTEM: '1',
-  };
-  return spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env, timeout: 60000 });
-};
-const cli = (root, ...args) => invoke(root, 'swarm.js', ...args);
-const ok = (r) => assert.equal(r.status, 0, r.stderr + ' ' + r.stdout);
-function ready(t) {
-  const root = scratch(t);
-  ok(cli(root, 'init', 'example/words', '--example', '1'));
-  git(root, 'init', '-b', 'develop');
-  git(root, 'config', 'user.name', 'Test');
-  git(root, 'config', 'user.email', 'demo@example.invalid');
-  git(root, 'config', 'commit.gpgsign', 'false');
-  git(root, 'add', '.');
-  git(root, 'commit', '-m', 'Initial example');
-  git(root, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
-  return root;
-}
-
 test('project settings and all queued work are valid', () => {
   for (const task of plan()) assert.ok(task.status);
   for (const value of [

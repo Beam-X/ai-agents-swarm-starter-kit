@@ -16,6 +16,7 @@ export function context(lease, task, proof) {
     independentCitations: proof.review.citations,
     scope: task.scope,
     evidence: task.evidence,
+    retiredTests: task.retiredTests,
     sources: packet.sources,
   });
   return { files, prompt };

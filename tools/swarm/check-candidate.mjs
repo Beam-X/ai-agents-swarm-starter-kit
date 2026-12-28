@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { mutations, project } from '../../agents/config.mjs';
 import { isTest, plan, queue, scopeViolations, testAsset } from '../../agents/plan.mjs';
 import { exercise, mutate } from '../mutations.mjs';
-import { inspectTest, suite } from '../testing.mjs';
+import { inspectTest, projectTests, suite, testCases } from '../testing.mjs';
 import { maintained } from './candidate.mjs';
 
 function target(name) {
@@ -26,20 +26,61 @@ function target(name) {
   return name;
 }
 
-export async function check({ id, mode, files, check, path, changed = [] }) {
-  plan();
-  if (mode === 'smoke') return exercise();
-  const task = queue.find((t) => t.id === id);
-  if (!task?.automation || !files || scopeViolations(Object.keys(files), task.scope).length)
-    throw Error('Unknown task or files outside its scope');
+function apply(files, allowRemoval) {
   for (const [name, text] of Object.entries(files)) {
     target(name);
-    if (text === null && mode === 'control') rmSync(name, { force: true });
+    if (text === null && allowRemoval) rmSync(name, { force: true });
     else if (typeof text === 'string') {
       mkdirSync(dirname(name), { recursive: true });
       writeFileSync(name, text);
     } else throw Error('Expected text');
   }
+}
+
+// Original tests run in fresh Node processes against the candidate implementation.
+// Compare names as a multiset so replacing a case or dropping a duplicate is visible.
+async function verifyTests(task, originals) {
+  const { tests } = task.automation;
+  suite('.', tests);
+  const assets = Object.keys(originals);
+  const compare = assets.some((path) => !isTest(path)) ? projectTests() : assets;
+  const names = new Map();
+  for (const path of new Set([...tests, ...compare]))
+    names.set(path, await inspectTest(path));
+  apply(originals, true);
+  const allowed = [...(task.retiredTests ?? [])];
+  const problems = [];
+  for (const path of compare) {
+    if (originals[path] === null) continue;
+    const current = names.get(path);
+    for (const { name, failed } of await testCases(path, '.')) {
+      const index = current.indexOf(name);
+      if (index >= 0) current.splice(index, 1);
+      if (!failed && index >= 0) continue;
+      const reason = allowed.findIndex((entry) => entry.path === path && entry.name === name);
+      if (reason >= 0) allowed.splice(reason, 1);
+      else problems.push(`${path} / ${name} (${failed ? 'original assertion failed' : 'removed'})`);
+    }
+  }
+  if (problems.length) throw Error('Restore original tests or obtain a reviewed reason:\n' + problems.join('\n'));
+  if (allowed.length) throw Error('Unused test retirement: ' + allowed[0].name);
+}
+
+export async function check({ id, mode, files, check, path, changed = [], originalTests = {} }) {
+  plan();
+  if (mode === 'smoke') return exercise();
+  const task = queue.find((t) => t.id === id);
+  if (!task?.automation || !files || scopeViolations(Object.keys(files), task.scope).length)
+    throw Error('Unknown task or files outside its scope');
+  if (mode === 'verify') {
+    // CI starts with the merged checkout and supplies the old files. Live jobs start on the base.
+    const paths = Object.keys(originalTests);
+    if (!paths.every(testAsset) || scopeViolations(paths, task.scope).length)
+      throw Error('Invalid original test paths');
+    for (const name of Object.keys(files).filter(testAsset))
+      originalTests[name] = existsSync(target(name)) ? readFileSync(name, 'utf8') : null;
+  }
+  apply(files, mode === 'control');
   if (mode === 'check') {
     if (check === 'verify') return suite();
     if (check !== 'test' || !isTest(path)) throw Error('Unknown check or test path');
@@ -47,11 +88,7 @@ export async function check({ id, mode, files, check, path, changed = [] }) {
     return;
   }
   const { tests, control } = task.automation;
-  if (mode === 'verify') {
-    suite('.', tests);
-    for (const test of tests) await inspectTest(test);
-    return;
-  }
+  if (mode === 'verify') return verifyTests(task, originalTests);
   if (mode !== 'control') throw Error('Unknown mode');
   if (control !== 'base') {
     const change = mutations[control];

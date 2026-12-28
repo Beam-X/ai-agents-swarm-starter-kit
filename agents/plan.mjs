@@ -104,6 +104,16 @@ export function plan(tasks = queue, records = state, active = []) {
         t.sources?.length > 0 && t.sources.every(source),
         'Discovery tasks need tracked sources',
       );
+    if (t.retiredTests !== undefined)
+      requireThat(
+        Array.isArray(t.retiredTests) && t.retiredTests.every((entry) =>
+          object(entry) && t.automation?.tests.includes(entry.path) &&
+          !scopeViolations([entry.path], t.scope).length &&
+          [entry.name, entry.reason].every((v) =>
+            typeof v === 'string' && v.trim() && !/[\r\n]/.test(v)) &&
+          entry.reason.trim().length >= 12),
+        'Each retired test needs an assigned test file, original name and explicit reason',
+      );
   }
   requireThat(
     object(records) && Object.keys(records).every((k) => k === 'accepted' || k === 'blocked'),
@@ -182,6 +192,11 @@ export function guidance(task) {
   return [...rules, ...task.playbooks.map((p) => read(`./playbooks/${p}.md`).trim())].join('\n\n');
 }
 
+export function retirements(task) {
+  return (task.retiredTests ?? []).map(({ path, name, reason }) =>
+    `Retire \`${path}\` / ${name} — ${reason}`);
+}
+
 // The issue must repeat the reviewed queue entry, so print it instead of copying by hand.
 export function issueText(task) {
   const list = (values) => values.map((value) => `- ${value}`).join('\n');
@@ -193,6 +208,7 @@ export function issueText(task) {
     ['## Allowed paths', list(scopes(task.scope).map((path) => `\`${path}\``))],
     ['## Dependencies', task.dependencies.length ? list(task.dependencies) : 'None'],
     ['## Automated tests', list(task.automation?.tests ?? ['Name them during discovery'])],
+    ...retirements(task),
   ]
     .flat()
     .join('\n\n');

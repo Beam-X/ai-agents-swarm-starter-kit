@@ -122,7 +122,8 @@ export async function verify(root, job, signal, progress) {
     let result;
     try {
       const changed = Object.keys(job.control ?? job.files).filter((path) => !testAsset(path));
-      result = await inContainer(image, { id: job.id, mode, files, changed }, { signal });
+      const originalTests = mode === 'verify' ? job.originalTests : undefined;
+      result = await inContainer(image, { id: job.id, mode, files, changed, originalTests }, { signal });
     } catch (error) {
       // A test that hangs is a defect in the candidate, so it uses one of the repairs.
       if (error.code !== 'TIMEOUT') throw error;
@@ -151,20 +152,15 @@ export function smokeJob(root, head, branch, base) {
   if (!task) return { base: head, id: null, files: {}, control: {} };
   const start = git(root, 'merge-base', base, head).trim();
   const control = {};
-  if (task.automation.control === 'base')
-    for (const path of gitPaths(
-      root,
-      'diff',
-      '--no-renames',
-      '--name-only',
-      '-z',
-      start,
-      head,
-      '--',
-    ))
-      if (!testAsset(path) && !scopeViolations([path], task.scope).length)
-        control[path] = git(root, 'ls-tree', '--name-only', start, '--', path).trim()
-          ? git(root, 'show', `${start}:${path}`)
-          : null;
-  return { base: head, id: task.id, files: {}, control };
+  const originalTests = {};
+  const paths = gitPaths(root, 'diff', '--no-renames', '--name-only', '-z', start, head, '--');
+  for (const path of paths) {
+    if (scopeViolations([path], task.scope).length) continue;
+    if (!testAsset(path) && task.automation.control !== 'base') continue;
+    const previous = testAsset(path) ? originalTests : control;
+    previous[path] = git(root, 'ls-tree', '--name-only', start, '--', path).trim()
+      ? git(root, 'show', `${start}:${path}`)
+      : null;
+  }
+  return { base: head, id: task.id, files: {}, control, originalTests };
 }

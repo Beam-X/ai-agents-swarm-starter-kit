@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { digest } from '../../agents/discovery.mjs';
-import { scopes } from '../../agents/plan.mjs';
+import { retirements, scopes } from '../../agents/plan.mjs';
 import { taskBranch } from '../../agents/workflow.mjs';
 import { candidate, changedPaths, gitPaths, whitespace } from './candidate.mjs';
 import { failure } from './clients.mjs';
@@ -55,7 +55,7 @@ export function checkIssue(root, task, expected) {
     !issue.title.startsWith(`[${task.id}]`)
   )
     throw Error('Task requires a matching open GitHub issue');
-  const required = [task.objective, task.evidence];
+  const required = [task.objective, task.evidence, ...retirements(task)];
   if (task.scope !== 'read-only') required.push(...scopes(task.scope).map((path) => `\`${path}\``));
   if (!required.every((part) => issue.body?.includes(part)))
     throw Error('GitHub issue disagrees with the reviewed outcome, acceptance criteria or scope');
@@ -429,6 +429,7 @@ export function publish(root, task, job) {
     `Discovery receipt ${job.proof.receipt}`,
     `Claude discovery and independent Codex review. Base ${job.base} (${lines}).`,
     `Automated tests: ${task.automation.tests.join(', ')}. ${task.evidence}`,
+    ...retirements(task),
     `Reviewed candidate ${job.commit}. Changed paths: ${Object.keys(job.files).join(', ')}.`,
     `Code review passed. Isolated checks passed. The tests failed as required ${task.automation.control === 'base' ? 'without the change' : `with the ${task.automation.control} defect`}. Recheck the merge in CI.`,
     'Synthetic data only. No deployment or production acceptance. Revert via a tracked staging change if needed.',

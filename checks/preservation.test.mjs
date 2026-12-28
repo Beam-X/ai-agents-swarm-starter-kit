@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import { issueText, plan } from '../agents/plan.mjs';
+import { example } from '../tools/init.mjs';
+import { git } from '../tools/swarm/evidence.mjs';
+import { invoke, ok, ready } from './fixture.mjs';
+
+const path = 'tests/words.test.js';
+const source = 'src/words.js';
+const old = 'extra spaces and empty input do not add words';
+const change = { path, name: old, reason: 'Blank input now returns one per the new contract.' };
+const broken = 'export const countWords = s => s.trim() ? s.trim().split(/\\s+/).length : 1;\n';
+const tab = "test('tabs', () => assert.equal(countWords('a\\tb'), 2));\n";
+const load = (root, path) => readFileSync(join(root, path), 'utf8');
+
+function stage(root, mode, files = {}, options = {}) {
+  writeFileSync(join(root, 'stage.mjs'), `
+    import { check } from './tools/swarm/check-candidate.mjs';
+    await check(JSON.parse(process.argv[2]));`);
+  return invoke(root, 'stage.mjs', JSON.stringify({ id: example.id, mode, files, ...options }));
+}
+
+test('replacing tests cannot hide a removed case or a weakened assertion', (t) => {
+  for (const action of ['delete', 'weaken', 'rename']) {
+    const root = ready(t);
+    const original = load(root, path);
+    let next = original.slice(0, original.indexOf("test('extra"));
+    if (action === 'weaken') next += `test('${old}', () => assert.ok(true));\n`;
+    if (action === 'rename') next = original.replace(old, 'new name');
+    const result = stage(root, 'verify', {
+      [source]: action === 'rename' ? broken.replace(': 1;', ': 0;') : broken,
+      [path]: next + tab,
+    });
+    assert.notEqual(result.status, 0, action);
+    assert.ok(result.stderr.includes(old), result.stderr);
+  }
+});
+
+test('only an explicit planned test change with an issue reason can retire a case', (t) => {
+  const root = ready(t);
+  const task = { ...example, retiredTests: [change] };
+  assert.ok(issueText(task).includes(change.reason));
+  const state = { accepted: {}, blocked: {} };
+  for (const bad of [{ reason: '' }, { path: 'tests/other.test.js' }, { name: '' }])
+    assert.throws(() => plan([{ ...task, retiredTests: [{ ...change, ...bad }] }], state), /retired/);
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  const original = load(root, path);
+  const next = original.slice(0, original.indexOf("test('extra")) + tab;
+  ok(stage(root, 'verify', { [source]: broken, [path]: next }));
+});
+
+test('CI restores original tests for verification and preserves helper and fixture changes for control', (t) => {
+  const root = ready(t);
+  const helper = 'tests/cases.js';
+  const data = 'tests/words.json';
+  const task = { ...example, scope: [source, path, helper, data] };
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  git(root, 'commit', '-am', 'Assign fixtures');
+  const before = load(root, path);
+  const after = before.slice(0, before.indexOf("test('extra")) +
+    "import {value} from './cases.js'; test('tabs', () => assert.equal(countWords(value), 2));\n";
+  const files = {
+    [source]: broken, [path]: after, [data]: '["a\\tb"]',
+    [helper]: "import words from './words.json' with {type:'json'}; export const value=words[0];",
+  };
+  for (const [file, text] of Object.entries(files)) writeFileSync(join(root, file), text);
+  git(root, 'add', '.');
+  git(root, 'commit', '-m', 'Change the counter');
+  const script = `
+    import {smokeJob} from './tools/swarm/sandbox.mjs';
+    console.log(JSON.stringify(smokeJob('.', 'HEAD', 'issue/1-words-01', 'HEAD^')));`;
+  const smoke = invoke(root, '--input-type=module', '-e', script);
+  ok(smoke);
+  const job = JSON.parse(smoke.stdout);
+  assert.deepEqual(Object.keys(job.control), [source]);
+  assert.deepEqual(job.originalTests, { [path]: before, [data]: null, [helper]: null });
+  ok(stage(root, 'control', job.control));
+  // Simulate a fresh container built with the merged candidate.
+  writeFileSync(join(root, source), broken);
+  const result = stage(root, 'verify', {}, { originalTests: job.originalTests });
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(old), result.stderr);
+});
