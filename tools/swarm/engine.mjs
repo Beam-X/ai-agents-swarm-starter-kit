@@ -52,13 +52,9 @@ export function createJob(packet) {
   };
 }
 
-function parse(raw, { writer = false } = {}) {
+function parse(raw) {
   // Parse the entire object. A second verdict, a wrapper array or a broken object is ambiguous.
-  // Only an optional writer note can contain a bracketed example before the object.
-  const pattern = writer
-    ? /^(?:[^{}[\]]|\[[^{}[\]]*\])*(\{[\s\S]*\})[^{}[\]]*$/
-    : /^[^{}[\]]*(\{[\s\S]*\})[^{}[\]]*$/;
-  const match = typeof raw === 'string' && raw.match(pattern);
+  const match = typeof raw === 'string' && raw.match(/^[^{}[\]]*(\{[\s\S]*\})[^{}[\]]*$/);
   if (!match) throw Error('Return one JSON object with the requested fields');
   return JSON.parse(match[1]);
 }
@@ -148,7 +144,9 @@ export async function step(job, packet, io) {
     job.codeAttempts++;
     let reply;
     try {
-      reply = parse(raw, { writer: true });
+      // Code examples in the note may contain braces. Honor an explicit final blocker.
+      const last = typeof raw === 'string' && raw.match(/(\{\s*"blocked"\s*:[\s\S]*\})\s*(?:```)?\s*$/);
+      reply = parse(last?.[1] ?? raw);
     } catch {
       // Free-form notes are optional. The usual collection and review checks still apply.
     }

@@ -220,10 +220,12 @@ test('writer notes never trigger another writing session and explicit blockers s
     assert.equal(j.codeAttempts, 1);
     assert.deepEqual(io.calls, ['claude', 'codex', 'codex', 'claude']);
   }
-  const io = harness([proposal, review, 'Missing [rule].\n{"blocked":"Confirm input format"}']);
-  const j = createJob(packet);
-  for (let i = 0; i < 4; i++) await step(j, packet, io);
-  assert.equal(j.problem, 'Confirm input format');
+  for (const preface of ['Missing [rule].', 'Check /[a-z]{3}/.']) {
+    const io = harness([proposal, review, preface + '\n{"blocked":"Confirm input format"}']);
+    const j = createJob(packet);
+    for (let i = 0; i < 4; i++) await step(j, packet, io);
+    assert.equal(j.problem, 'Confirm input format');
+  }
 });
 
 test('each decision prompt states its limit and oversize review feedback tells the agent what to shorten', async () => {

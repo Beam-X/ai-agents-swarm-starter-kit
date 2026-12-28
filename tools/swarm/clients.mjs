@@ -172,7 +172,7 @@ export function assertLogin(client, result) {
       `${client} requires subscription sign-in. Check ${client === 'claude' ? 'claude auth status --text' : 'codex login status'}.`,
     );
 }
-export function answer(client, result, report = () => {}) {
+export function answer(client, result, report = () => {}, { allowEmpty = false } = {}) {
   let output,
     failed = result.code !== 0;
   const diagnostics = [result.err];
@@ -213,6 +213,8 @@ export function answer(client, result, report = () => {}) {
     if (typeof result.out === 'string' && !/^\s*[{[]/.test(result.out))
       diagnostics.push(result.out);
   }
+  if (allowEmpty && !failed && diagnostics.length === 1 &&
+      (output === undefined || (typeof output === 'string' && !output.trim()))) return '';
   if (failed || typeof output !== 'string' || !output.trim()) {
     const raw = diagnostics
       .filter((v) => typeof v === 'string' || typeof v === 'number')
@@ -246,7 +248,7 @@ export async function subscription(client, model, input, signal, scope, workspac
       const limits = workspace ? { timeout: 2_700_000, limit: 40_000_000 } : {};
       const args = clientArgs(client, model, workspace);
       const result = await run(client, args, { ...opts, ...limits, input });
-      const text = answer(client, result, report);
+      const text = answer(client, result, report, { allowEmpty: scope.phase === 'write' && !!workspace });
       if (workspace && !existsSync(workspace.log))
         throw failure('SETUP', `${client} ran without the workspace tools`);
       return text;

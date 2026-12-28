@@ -145,7 +145,7 @@ test('a tool session adds only the workspace server, without a shell or prompts 
     /^mcp_servers\.swarmkit=\{.*required=true,default_tools_approval_mode="approve"\}$/,
   );
 });
-test('a session that never received its tools is an error, even when the model answers', async (t) => {
+test('only a successful writer with a workspace tool log can omit its summary', async (t) => {
   const temp = mkdtempSync(join(tmpdir(), 'swarm-clients-'));
   const path = process.env.PATH;
   t.after(() => {
@@ -167,4 +167,20 @@ echo '{"subtype":"success","result":"done","usage":{"input_tokens":1,"output_tok
   await assert.rejects(ask(), { code: 'SETUP' });
   writeFileSync(workspace.log, '{"ready":true}\n');
   assert.equal(await ask(), 'done');
+  for (const client of ['claude', 'codex']) {
+    const claude = client === 'claude';
+    const status = claude ? '{"loggedIn":true,"authMethod":"claude.ai"}' : 'Logged in using ChatGPT';
+    const complete = claude ? '{"subtype":"success","result":"  "}' : '{"type":"turn.completed"}';
+    const stub = (response) => writeFileSync(join(temp, client), `#!/bin/sh
+if [ "$2" = status ]; then echo '${status}'; exit; fi
+echo '${response}'
+`, { mode: 0o700 });
+    const request = (phase) => subscription(client, 'demo', 'prompt', undefined, { ...scope, phase }, workspace);
+    stub(complete);
+    assert.equal(await request('write'), '');
+    await assert.rejects(request('review'), { code: 'CLIENT' });
+    stub(claude ? '{"subtype":"error","result":"rate limit"}' :
+      '{"type":"turn.failed","error":{"message":"rate limit"}}');
+    await assert.rejects(request('write'), { code: 'LIMIT' });
+  }
 });
