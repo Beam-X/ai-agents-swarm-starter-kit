@@ -37,8 +37,7 @@ jobs:
           if git cat-file -e "$BASE_SHA:tools/check-pr.mjs" 2>/dev/null; then
             git worktree add --detach "$RUNNER_TEMP/rules" "$BASE_SHA"
           else
-            # The first kit PR and first release can target the initial README-only commit.
-            test "$(git ls-tree --name-only "$BASE_SHA")" = README.md
+            echo "::warning::No checker on the target branch. This first adoption or release uses the proposed rules. Review the workflow and checker independently before merging."
             git worktree add --detach "$RUNNER_TEMP/rules" HEAD
           fi
       - name: Check PR target, task branch and commit subjects
@@ -81,5 +80,7 @@ jobs:
         run: |
           node swarm.js prepare
           node swarm.js smoke --branch "${GITHUB_HEAD_REF:-unassigned}" --base "${BASE_SHA:-HEAD}"
+      - name: Check a working change, a failing base and a broken change in fresh containers
+        run: node tools/demo.mjs --docker
       - name: Run the tests, mutations and offline demo
         run: npm run verify

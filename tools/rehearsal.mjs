@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { queue } from '../agents/plan.mjs';
 import { directory, git, read } from './swarm/evidence.mjs';
 import { call } from './swarm/workspace.mjs';
-import { controlFiles } from './swarm/sandbox.mjs';
+import { controlFiles, prepare, verify } from './swarm/sandbox.mjs';
+import { testAsset } from '../agents/plan.mjs';
 import { jobFile, supervise } from './swarm/supervisor.mjs';
 
 export function discovery(packet) {
@@ -100,7 +101,10 @@ async function verifyFixture(root, job, _signal, progress) {
       );
       const result = execFileSync(process.execPath, ['stage.mjs'], {
         cwd,
-        input: JSON.stringify({ id: task.id, mode, files }),
+        input: JSON.stringify({
+          id: task.id, mode, files,
+          changed: Object.keys(job.files).filter((path) => !testAsset(path)),
+        }),
         encoding: 'utf8',
         timeout: 30000,
       });
@@ -117,6 +121,29 @@ async function verifyFixture(root, job, _signal, progress) {
   }
   return { ok: true };
 }
+// Exercise the real transport and image, even when the kit's own queue is empty.
+async function dockerFixture(root, job, signal, progress) {
+  prepare(root, job.base);
+  const stages = [];
+  const good = await verify(root, job, signal, (label, code, log) => {
+    progress(label, code, log);
+    stages.push(label);
+    if (code === 0 && label === 'negative control')
+      assert.match(log, /Detected defect in counts mixed whitespace/);
+  });
+  assert.ok(good.ok, good.message);
+  assert.deepEqual(stages, ['project checks', 'negative control']);
+  const files = { ...job.files, 'src/words.js': readFileSync(join(root, 'src/words.js'), 'utf8') };
+  const broken = await verify(root, { ...job, files }, signal, (label, code) => {
+    assert.equal(label, 'project checks');
+    assert.equal(code, 1);
+  });
+  assert.equal(broken.ok, false);
+  assert.match(broken.message, /counts mixed whitespace/);
+  console.log('Docker passed the change, detected the original defect and rejected a broken candidate.');
+  return good;
+}
+
 export function ports() {
   return {
     refresh() {},
@@ -136,7 +163,9 @@ if (import.meta.main) {
   const root = process.cwd();
   assert.equal(git(root, 'remote').trim(), '');
   assert.equal(git(root, 'log', '-1', '--format=%s').trim(), 'Initial example');
-  await supervise(root, options, ports());
+  const services = ports();
+  if (process.argv[2] === '--docker') services.verify = dockerFixture;
+  await supervise(root, options, services);
   const job = read(jobFile(directory(root), 'WORDS-01'));
   assert.equal(job.phase, 'ready');
   assert.equal(job.proof.review.decision, 'approve');

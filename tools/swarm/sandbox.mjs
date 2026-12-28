@@ -1,6 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, rmSync, unlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { isTest, queue, scopeViolations, testAsset } from '../../agents/plan.mjs';
@@ -16,16 +17,24 @@ function imageFile(root, base) {
   return join(directory(root), 'images', `${base}.json`);
 }
 export function prepare(root, base) {
-  const archive = execFileSync('git', ['archive', '--format=tar', base], {
-    cwd: root,
-    maxBuffer: 40_000_000,
-  });
   const name = `swarm-verify:${base}`;
-  execFileSync('docker', ['build', '-f', 'tools/swarm/Dockerfile', '-t', name, '-'], {
-    input: archive,
-    stdio: ['pipe', 'inherit', 'inherit'],
-    timeout: 1200000,
-  });
+  // Keep the committed build context off the JS heap. Never send the working directory.
+  const tmp = mkdtempSync(join(tmpdir(), 'swarm-build-'));
+  try {
+    const archive = join(tmp, 'context.tar');
+    execFileSync('git', ['archive', '--format=tar', '--output', archive, base], { cwd: root });
+    const fd = openSync(archive, 'r');
+    try {
+      execFileSync('docker', ['build', '-f', 'tools/swarm/Dockerfile', '-t', name, '-'], {
+        stdio: [fd, 'inherit', 'inherit'],
+        timeout: 1200000,
+      });
+    } finally {
+      closeSync(fd);
+    }
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
   const image = execFileSync('docker', ['image', 'inspect', '--format', '{{.Id}}', name], {
     encoding: 'utf8',
   }).trim();

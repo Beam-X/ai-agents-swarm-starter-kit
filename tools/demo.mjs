@@ -40,7 +40,7 @@ export function exampleCheckout(parent) {
   return root;
 }
 
-export function demo() {
+export function demo({ docker = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), 'swarm-rehearsal-'));
   try {
     const cwd = exampleCheckout(folder);
@@ -62,11 +62,11 @@ export function demo() {
     run('git', 'add', '.');
     run('git', 'commit', '--quiet', '-m', 'Initial example');
     run('git', 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
-    execFileSync(process.execPath, ['tools/rehearsal.mjs'], {
+    execFileSync(process.execPath, ['tools/rehearsal.mjs', ...(docker ? ['--docker'] : [])], {
       cwd,
       env,
       stdio: 'inherit',
-      timeout: 90000,
+      timeout: docker ? 1_200_000 : 90_000,
     });
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -74,4 +74,10 @@ export function demo() {
   console.log(
     'Done. The temporary repository was removed. No model calls, pushes or pull requests.',
   );
+}
+
+if (import.meta.main) {
+  if (process.argv.length !== 3 || process.argv[2] !== '--docker')
+    throw Error('Use node tools/demo.mjs --docker for the Docker rehearsal');
+  demo({ docker: true });
 }
