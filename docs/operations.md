@@ -8,7 +8,7 @@ Claude Code proposes the assignment. Codex checks its source lines and challenge
 
 An approval is tied to the task, dependency evidence, tracked sources and guidance. After an unrelated merge into `develop` the supervisor can replay a finished task and recheck it. Changed evidence triggers discovery again. A changed candidate needs review again. Each discovery or implementation round gets an initial attempt and at most two repairs. An unsupported product decision stops that task.
 
-An invalid JSON reply gets up to two retries in its own phase. A fenced object is accepted. An ambiguous reply with two decisions is rejected. Retries survive a restart and use the same provider. A formatting error from an auditor or reviewer never consumes the author's repair budget.
+Discovery, audit and review each allow up to two retries for invalid JSON. A fenced object is accepted. An ambiguous reply with two decisions is rejected. Retries survive a restart and use the same provider. A formatting error from an auditor or reviewer never consumes the author's repair budget. A writer may finish with a plain-text note. An explicit `{"blocked":"reason"}` stops work. Otherwise the coordinator collects the edits and requires independent review and verification.
 
 ## Commands
 

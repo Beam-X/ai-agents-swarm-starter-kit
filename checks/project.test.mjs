@@ -252,3 +252,20 @@ test('published tasks direct review fixes to the existing PR after the worktree 
   assert.match(result.stderr, /docs\/operations.md/);
   assert.deepEqual(JSON.parse(readFileSync(file)), job);
 });
+
+test('read-only discovery retains the full evidence budget without a coding handoff', (t) => {
+  const root = ready(t);
+  const task = { ...example, sources: ['src/words.mjs'], scope: 'read-only', role: 'researcher' };
+  delete task.automation;
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  for (const size of [54_000, 86_000]) {
+    writeFileSync(join(root, 'src/words.mjs'), 'x'.repeat(size));
+    git(root, 'commit', '-am', 'Investigate a long source file');
+    const result = cli(root, 'inspect', task.id);
+    if (size < 85_000) ok(result);
+    else {
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /85000.*words\.mjs/);
+    }
+  }
+});

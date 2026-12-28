@@ -276,14 +276,15 @@ export function evidence(root, base, task) {
     sources,
   };
   const size = JSON.stringify(packet).length;
-  if (size > packetLimit) {
+  const limit = packetLimit(task);
+  if (size > limit) {
     const largest = sources
       .map((source) => [source.path, JSON.stringify(source).length])
       .sort((a, b) => b[1] - a[1])
       .slice(0, 3)
       .map(([path, length]) => `${path} (${length})`);
     throw Error(
-      `Narrow the evidence before discovery. Packet uses ${size} of ${packetLimit} characters. Largest sources: ${largest.join(', ')}.`,
+      `Narrow the evidence before discovery. Packet uses ${size} of ${limit} characters. Largest sources: ${largest.join(', ')}.`,
     );
   }
   return packet;

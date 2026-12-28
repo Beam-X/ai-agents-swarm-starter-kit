@@ -5,7 +5,8 @@ import { isTest, scopes } from './plan.mjs';
 const contextLimit = 50_000;
 const proposalLimit = 9_000;
 const reviewLimit = 7_000;
-export const packetLimit = contextLimit - proposalLimit - reviewLimit - 256;
+export const packetLimit = (task) =>
+  task.automation ? contextLimit - proposalLimit - reviewLimit - 256 : 85_000;
 
 // Keep the contract small. Code, never the model, selects files, tools and providers.
 export function digest(data) {
@@ -42,6 +43,7 @@ export function discoverPrompt(packet, feedback) {
       ? `Use the assigned test paths ${coverage(packet.task).join(', ')}. Leave tests outside the scope unchanged.`
       : 'For code tasks give the repository-relative test path, for example tests/words.test.mjs.',
     'Return only JSON with this shape, echoing the supplied task ID, issue and scope.',
+    `Keep the serialized proposal within ${proposalLimit} characters, including all citations.`,
     '{"id":"...","issue":1,"scope":"...","observations":[],"assignment":"...","success":"given, action and expected effect","failure":"counterexample and rejected effect","verification":"what to run and inspect","gaps":[]}',
     cite,
     'Include an observation for every required source. Other files are context.',
@@ -56,6 +58,7 @@ export function reviewPrompt(packet, proposal) {
     'Reject feature assignments without automated coverage for each behavior. Check that the named tests can fail for the described defect. Verify any protected test or linked dependency. Record a gap when evidence is missing.',
     'Reject inaccurate or untestable delegation and scope creep. Flag a material contradiction or missing business decision as block. Use revise for fixable mistakes. Approve only a complete assignment. Ignore style preferences.',
     'Return only JSON {"decision":"approve|revise|block","challenge":"specific counterexample checked and result","citations":[],"concerns":[]}. Include your own citation for every required source. Approval requires zero concerns. For a rejection identify a concrete defect in concerns.',
+    `Keep the serialized audit within ${reviewLimit} characters, including all citations.`,
     cite,
     JSON.stringify({ packet, proposal }),
   ].join('\n');

@@ -196,3 +196,40 @@ test('the handoff bounds serialized findings before sending them to the next age
     ...review, citations: [...review.citations, ...many],
   }), /shorten/i);
 });
+
+test('writer notes never trigger another writing session and explicit blockers still stop', async () => {
+  for (const note of [
+    'I changed the splitter and tested tabs.',
+    'Splits on [\\t\\n ].\n{"summary":"Done"}',
+    '',
+  ]) {
+    const io = harness([proposal, review, note, pass]);
+    const j = createJob(packet);
+    for (let i = 0; i < 7; i++) await step(j, packet, io);
+    assert.equal(j.phase, 'ready');
+    assert.equal(j.codeAttempts, 1);
+    assert.deepEqual(io.calls, ['claude', 'codex', 'codex', 'claude']);
+  }
+  const io = harness([proposal, review, 'Missing [rule].\n{"blocked":"Confirm input format"}']);
+  const j = createJob(packet);
+  for (let i = 0; i < 4; i++) await step(j, packet, io);
+  assert.equal(j.problem, 'Confirm input format');
+});
+
+test('each decision prompt states its limit and oversize review feedback tells the agent what to shorten', async () => {
+  const io = harness([proposal, review, 'Done', { ...pass, reason: 'x'.repeat(4001) }, pass]);
+  const prompts = [];
+  const ask = io.ask;
+  io.ask = (route, prompt) => {
+    prompts.push(prompt);
+    return ask(route, prompt);
+  };
+  const j = createJob(packet);
+  for (let i = 0; i < 6; i++) await step(j, packet, io);
+  assert.equal(j.phase, 'verify');
+  assert.match(prompts[0], /9000 characters/);
+  assert.match(prompts[1], /7000 characters/);
+  assert.match(prompts[3], /4000 characters/);
+  assert.match(prompts[4].split('\n')[0], /4000 characters/);
+  assert.equal(j.codeAttempts, 1);
+});
