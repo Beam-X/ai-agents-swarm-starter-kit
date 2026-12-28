@@ -176,6 +176,16 @@ test('malformed reviews have their own bounded counter across restarts', async (
   assert.equal(j.codeAttempts, 1);
 });
 
+test('a second JSON value cannot accompany an approval', async () => {
+  const io = harness([proposal, review, 'Done', '[]\n' + JSON.stringify(pass), pass]);
+  const j = createJob(packet);
+  for (let i = 0; i < 5; i++) await step(j, packet, io);
+  assert.equal(j.phase, 'review');
+  await step(j, packet, io);
+  assert.equal(j.phase, 'verify');
+  assert.equal(j.codeAttempts, 1);
+});
+
 test('a substantive revision still spends the next writing attempt', async () => {
   const io = harness([proposal, review, { summary: 'Done' }, { ...pass, decision: 'revise' },
     { summary: 'Revised' }, pass]);
