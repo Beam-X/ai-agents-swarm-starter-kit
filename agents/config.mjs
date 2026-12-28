@@ -23,6 +23,15 @@ export function repository() {
 }
 export function validateProject() {
   if (project.repository !== null) repository();
+  const { otherTests = [] } = project;
+  if (!Array.isArray(otherTests) || !otherTests.every((rule) => {
+    if (typeof rule !== 'string') return false;
+    const parts = rule.split('/');
+    if (parts.at(-1) === '**') parts.pop();
+    else if (!/\.(test|spec)\.[cm]?[jt]sx?$/.test(rule)) return false;
+    return parts.length && parts.every((part) =>
+      part && part !== '.' && part !== '..' && !/[*?\\\r\n]/.test(part));
+  })) throw Error('Use relative test paths or a directory such as legacy/** in otherTests.');
   for (const client of ['claude', 'codex']) {
     const model = project.models?.[client];
     if (typeof model !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,99}$/.test(model))

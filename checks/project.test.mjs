@@ -273,3 +273,32 @@ test('read-only discovery retains the full evidence budget without a coding hand
     }
   }
 });
+
+test('otherTests reports only reviewed unsupported files and never hides runnable tests', (t) => {
+  const root = scratch(t);
+  const config = join(root, 'agents/project.json');
+  const original = JSON.parse(readFileSync(config));
+  const run = (otherTests) => {
+    writeFileSync(config, JSON.stringify({ ...original, otherTests }));
+    return invoke(root, 'tools/testing.mjs');
+  };
+  mkdirSync(join(root, 'legacy/test'), { recursive: true });
+  mkdirSync(join(root, 'tests/web'), { recursive: true });
+  const legacy = 'legacy/test/old.test.js';
+  const web = 'tests/web/ui.spec.tsx';
+  for (const path of [legacy, web]) writeFileSync(join(root, path), "throw Error('wrong runner');");
+  assert.match(run().stderr, /legacy\/test\/old\.test\.js/);
+  const reviewed = ['legacy/**', web];
+  const excluded = run(reviewed);
+  ok(excluded);
+  assert.match(excluded.stdout, /2 .*otherTests/);
+  assert.match(run(['legacy/**']).stderr, /tests\/web\/ui\.spec\.tsx/);
+  writeFileSync(join(root, 'legacy.spec.js'), '');
+  assert.match(run(reviewed).stderr, /legacy\.spec\.js/);
+  writeFileSync(join(root, 'tests/web/live.test.mjs'), "throw Error('runnable test failed');");
+  const failed = run(['legacy/**', 'legacy.spec.js', 'tests/web/**']);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout + failed.stderr, /runnable test failed/);
+  for (const bad of [null, 'legacy/**', ['**'], ['../**'], ['legacy/../**'], ['/tmp/**'], ['*/**']])
+    assert.match(run(bad).stderr, /otherTests/);
+});

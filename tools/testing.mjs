@@ -4,6 +4,7 @@ import { existsSync, globSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { run } from 'node:test';
+import { project } from '../agents/config.mjs';
 import { isTest } from '../agents/plan.mjs';
 
 export function projectTests(cwd = '.') {
@@ -13,11 +14,15 @@ export function projectTests(cwd = '.') {
   }).filter((path) =>
     path !== 'examples/word-count/words.test.mjs' && !/^checks\/[^/]+\.test\.mjs$/.test(path),
   ).sort();
-  const unsupported = files.filter((path) => !isTest(path));
+  const runnable = files.filter(isTest);
+  const unsupported = files.filter((path) => !isTest(path) && !project.otherTests?.some((rule) =>
+    rule.endsWith('/**') ? path.startsWith(rule.slice(0, -2)) : path === rule));
+  const excluded = files.length - runnable.length - unsupported.length;
+  if (excluded) console.log(`Skipped ${excluded} files covered by otherTests. Run their own suite in CI.`);
   if (unsupported.length)
     throw Error('Unsupported tests. Move to tests/**/*.test.{js,mjs,cjs} or adapt the runner:\n' +
       unsupported.join('\n'));
-  return files;
+  return runnable;
 }
 
 export function suite(cwd = '.', required = []) {

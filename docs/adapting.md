@@ -83,7 +83,11 @@ The match must occur once. Only the disposable copy is changed. Each required te
 
 ## Use another language or test framework
 
-The coordinator is JavaScript. The included project adapter supports Node tests named `tests/**/*.test.js`, `.test.mjs` or `.test.cjs`. The runner reports unsupported JavaScript and TypeScript `.test` and `.spec` files, including those outside `tests/`. It excludes dependencies, generated `dist/` and `coverage/` output, the bundled example and the coordinator checks run by `npm test`. For another stack, change the following together in a reviewed tools PR.
+The coordinator is JavaScript. The included project adapter supports Node tests named `tests/**/*.test.js`, `.test.mjs` or `.test.cjs`. The runner reports unsupported JavaScript and TypeScript `.test` and `.spec` files, including those outside `tests/`. It excludes dependencies, generated `dist/` and `coverage/` output, the bundled example and the coordinator checks run by `npm test`.
+
+For legacy evidence or tests with a separate runner, review an `"otherTests": ["legacy/**", "web/login.spec.ts"]` entry in `agents/project.json`. Use an exact repository-relative path or a directory followed by `/**`. The runner reports how many unsupported files it skipped. It still runs supported tests under `tests/` and rejects undeclared layouts. Keep the active external suites in CI. Only tests run by this adapter can verify an automated task.
+
+For another stack, change the following together in a reviewed tools PR.
 
 1. Teach [the planner](../agents/plan.mjs) and [discovery validator](../agents/discovery.mjs) the test path conventions. Update the writable roots and the protected settings in [the candidate check](../tools/swarm/candidate.mjs).
 2. Adapt [the test runner](../tools/testing.mjs) and [container checks](../tools/swarm/check-candidate.mjs). Keep the commands in trusted code. Require a real assertion failure for the negative run.
