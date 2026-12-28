@@ -51,7 +51,9 @@ Only use IDs that exist in the queue. Keep each ID in one register at most. A de
 
 ## Choose a negative control
 
-**Feature or bug fix.** Use `"control": "base"`. The verifier first checks the candidate. A fresh container then runs the new tests, helpers and fixtures from `tests/` against the original implementation. Each required file must detect the missing behavior. Prefer a failing assertion. The control also accepts a missing module or named export at a changed implementation path, or a named regression that throws in the changed implementation. Unrelated import errors, setup failures, empty test files, timeouts and skips do not count.
+**Feature or bug fix.** Use `"control": "base"`. The verifier first checks the candidate. A fresh container then runs the new tests, helpers and fixtures from `tests/` against the original implementation. Each required file needs a named test that fails on the base. Prefer an assertion on the result. Exceptions inside a test also count, including calls to missing methods and access to missing result fields.
+
+When a changed module or export is missing at load time, the verifier retries with a throwing stub in the test process. It keeps existing exports and allows up to 16 missing modules or names per file. Exercise the API because importing a function or only checking its type can pass with the stub. Unrelated import errors, setup failures, empty test files, timeouts and skips do not count.
 
 **Existing coverage.** Keep original test names and behavior. When a test file changes, the verifier also runs the original cases against the new code. A helper or fixture change triggers a comparison across the whole test directory. A missing case or broken assertion stops verification. An intentional change needs a separate planning review and a reason on the issue. Put a list like this at the top level of the task and regenerate the issue text before dispatch.
 

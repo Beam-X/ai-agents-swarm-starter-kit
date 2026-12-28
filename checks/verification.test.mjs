@@ -61,13 +61,16 @@ test('unrelated imports, errors in setup, empty files, hook failures and skips n
     '', "import '../src/unrelated.mjs'", "import {wrong} from '../src/other.mjs'",
     "import {count} from '../src/words.mjs'; count()",
     "import {count} from '../src/words.mjs'; test.before(count); test('case', () => {})",
-    "test('case', () => { throw Error('bad setup') })",
     "test.skip('skip', () => {}); test('bad', () => assert.fail())",
     "test.todo('todo'); test('bad', () => assert.fail())",
   ]) {
     put(file, prefix + code);
     await assert.rejects(inspectTest(file, root, true, [lib]), /setup|Missing test/);
   }
+  // An unconditional throw already fails the candidate and cannot reach the base comparison.
+  put(file, prefix + "test('case', () => { throw Error('bad setup') })");
+  await assert.rejects(inspectTest(file, root), /setup/);
+  await assert.rejects(inspectTest(file, root, true), /setup/);
   put(file, '');
   await assert.rejects(inspectTest(file, root), /Missing test/);
 });
@@ -106,4 +109,77 @@ test('a CommonJS control recognizes only a module added by this task', async (t)
   assert.match(await inspectTest(cjs, alias, true, [added]), /src\/new.cjs/);
   put(added, 'module.exports = () => 1;');
   await inspectTest(cjs, root);
+});
+
+test('a missing module or export must be exercised inside a named test', async (t) => {
+  for (const existing of [false, true]) {
+    const { root, put } = fixture(t);
+    const keep = 'export function keep() { return 7; }\n';
+    if (existing) put(lib, keep);
+    const old = existing
+      ? "import {keep} from '../src/words.mjs'; test('existing',()=>assert.equal(keep(),7));\n"
+      : '';
+    const imports = prefix + old + "import {slug} from '../src/words.mjs';\n";
+    for (const body of ['', "assert.equal(typeof slug,'function')"]) {
+      put(file, imports + `test('empty',()=>{ ${body} });`);
+      await assert.rejects(inspectTest(file, root, true, [lib]), /passed|exercise/);
+    }
+    put(file, imports + "slug(); test('setup',()=>{});");
+    await assert.rejects(inspectTest(file, root, true, [lib]), /setup/);
+    put(file, imports + "test('real',()=>assert.equal(slug('A B'),'a-b'));");
+    assert.match(await inspectTest(file, root, true, [lib]), /real/);
+    put(lib, keep + "export const slug = s => s.toLowerCase().replace(' ','-');");
+    await inspectTest(file, root);
+  }
+});
+
+test('missing class methods, result fields and CommonJS exports count only in named base tests', async (t) => {
+  const { root, put } = fixture(t);
+  put(lib, 'export class Counter {} export const stats = () => ({});');
+  for (const expr of ["new Counter('a\\nb').lines()", "stats('a\\nb').lines.length"]) {
+    put(file, prefix + "import {Counter,stats} from '../src/words.mjs';\n" +
+      `test('lines', () => assert.equal(${expr}, 2));`);
+    assert.equal(await inspectTest(file, root, true, [lib]), 'lines');
+    await assert.rejects(inspectTest(file, root, true), /setup/);
+  }
+  const calc = 'src/calc.cjs';
+  const cjs = 'tests/calc.test.cjs';
+  put(calc, 'exports.add = (a,b) => a+b;');
+  put(cjs, "const test=require('node:test'); const {sub}=require('../src/calc.cjs');\n" +
+    "test('subtraction',()=>require('node:assert/strict').equal(sub(2,1),1));");
+  assert.equal(await inspectTest(cjs, root, true, [calc]), 'subtraction');
+  const imports = prefix + "import {add,sub} from '../src/calc.cjs';\n" +
+    "test('existing',()=>assert.equal(add(3,4),7));\n";
+  put(file, imports + "test('subtraction',()=>assert.equal(sub(3,1),2));");
+  assert.match(await inspectTest(file, root, true, [calc]), /subtraction/);
+  put(file, imports + "test('empty',()=>{});");
+  await assert.rejects(inspectTest(file, root, true, [calc]), /passed|exercise/);
+});
+
+test('a base comparison rejects timeouts and a stub cannot conceal a setup failure or skip', async (t) => {
+  const { root, put } = fixture(t);
+  for (const body of [
+    "test('slow',{timeout:10},()=>new Promise(r=>setTimeout(r,80)));",
+    "test.skip('later',()=>{}); test('case',()=>count());",
+    "test.before(()=>count()); test('case',()=>{});",
+    "throw Error('setup');",
+  ]) {
+    put(file, prefix + "import {count} from '../src/words.mjs';\n" + body);
+    await assert.rejects(inspectTest(file, root, true, [lib]), /setup/);
+  }
+});
+
+test('multiple missing exports and extensionless CommonJS imports still need a failing case', async (t) => {
+  const { root, put } = fixture(t);
+  const imports = prefix + "import run,{count,prepare} from '../src/words.mjs';\n";
+  put(file, imports + "test('types',()=>[run,count,prepare].forEach(f=>assert.equal(typeof f,'function')));");
+  await assert.rejects(inspectTest(file, root, true, [lib]), /passed/);
+  put(file, imports + "test('real',()=>assert.equal(count(prepare('a b')),2));");
+  assert.match(await inspectTest(file, root, true, [lib]), /real/);
+  const cjs = 'tests/calc.test.cjs';
+  const base = "const test=require('node:test'); const {sub}=require('../src/calc');\n";
+  put(cjs, base + "test('type',()=>require('node:assert/strict').equal(typeof sub,'function'));");
+  await assert.rejects(inspectTest(cjs, root, true, ['src/calc.js']), /passed/);
+  put(cjs, base + "test('real',()=>require('node:assert/strict').equal(sub(3,1),2));");
+  assert.match(await inspectTest(cjs, root, true, ['src/calc.js']), /real/);
 });
