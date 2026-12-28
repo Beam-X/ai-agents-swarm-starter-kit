@@ -29,6 +29,10 @@ registerHooks({
     return next(specifier, context);
   },
   load(url, context, next) {
+    // Node 24.2 can assign a file URL to a CommonJS builtin such as node:test.
+    // Its hook validator then rejects the default null source. Builtins ignore source.
+    if (context.format === 'builtin' && !url.startsWith('node:'))
+      return { format: 'builtin', source: '', shortCircuit: true };
     const file = files.get(url);
     if (!file) return next(url, context);
     const { format, names, added } = file;
