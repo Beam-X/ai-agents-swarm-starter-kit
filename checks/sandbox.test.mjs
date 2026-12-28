@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { mkdirSync, openSync, closeSync, ftruncateSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { git } from '../tools/swarm/evidence.mjs';
-import { ready } from './fixture.mjs';
+import { ok, ready, scratch } from './fixture.mjs';
 
 function docker(t, root) {
   const bin = join(root, '..', 'fake-docker');
@@ -53,4 +55,36 @@ test('a checkout above 40 MB reaches Docker in full and a surviving control refu
   assert.deepEqual(calls[0].files, files);
   assert.deepEqual(calls[1].files, tests);
   assert.deepEqual(calls[1].changed, ['src/words.mjs']);
+});
+
+test('the demo uses the example image and passes Docker settings only to the Docker rehearsal', (t) => {
+  const root = scratch(t);
+  const projectFile = join(root, 'tools/swarm/Dockerfile');
+  writeFileSync(projectFile, 'FROM node:24\nRUN npm ci\n');
+  // Inspect the exact committed build recipe and child environment without contacting an engine.
+  writeFileSync(join(root, 'tools/rehearsal.mjs'), `
+    import {execFileSync} from 'node:child_process';
+    const file = execFileSync('git', ['show', 'HEAD:tools/swarm/Dockerfile'], {encoding:'utf8'});
+    const {DOCKER_HOST, DOCKER_CONTEXT, DOCKER_CONFIG, UNRELATED} = process.env;
+    console.log(JSON.stringify({file, DOCKER_HOST, DOCKER_CONTEXT, DOCKER_CONFIG, UNRELATED}));
+  `);
+  const settings = { DOCKER_HOST: 'unix:///local/docker.sock', DOCKER_CONTEXT: 'colima' };
+  const run = (docker, config) => {
+    const result = spawnSync(process.execPath, docker ? ['tools/demo.mjs', '--docker'] : ['swarm.mjs', 'demo'], {
+      cwd: root, encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH, TMPDIR: tmpdir(), HOME: root, UNRELATED: 'private',
+        ...settings, DOCKER_CONFIG: config,
+      },
+    });
+    ok(result);
+    const { file, ...received } = JSON.parse(result.stdout.split('\n').find((line) => line.startsWith('{')));
+    assert.doesNotMatch(file, /npm ci/);
+    assert.equal(file, readFileSync(join(root, 'examples/word-count/Dockerfile'), 'utf8'));
+    return received;
+  };
+  assert.deepEqual(run(true, '/custom/config'), { ...settings, DOCKER_CONFIG: '/custom/config' });
+  assert.deepEqual(run(true, ''), { ...settings, DOCKER_CONFIG: join(root, '.docker') });
+  assert.deepEqual(run(false, '/custom/config'), {});
+  assert.match(readFileSync(projectFile, 'utf8'), /npm ci/);
 });

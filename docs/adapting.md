@@ -8,6 +8,8 @@ Start on an issue branch in a clean clone. Bring over `swarm.mjs`, `tools/`, `ag
 
 Leave a CommonJS project's package type in place. The coordinator and example use `.mjs`, and the offline demo writes a separate package manifest in its temporary checkout. Keep your existing application tests in CI. The starter can only verify the layouts and dependencies supported by its test runner and image.
 
+Customize `tools/swarm/Dockerfile` for project builds. The Docker rehearsal uses [the example Dockerfile](../examples/word-count/Dockerfile) in its temporary checkout, so project dependencies and lockfiles stay separate. Run `node tools/demo.mjs --docker` to check that path. The rehearsal passes `DOCKER_HOST`, `DOCKER_CONTEXT` and `DOCKER_CONFIG` to the Docker client and defaults to your original `~/.docker` directory. The offline demo ignores those settings.
+
 The default layout uses `src/` for application code, `tests/` for project tests and `checks/` for tests of the coordinator itself. Use dedicated writable directories. Keep agent configuration, CI, tests of the coordinator and business decisions outside those directories. The coordinator expects a GitHub origin and the branches `develop` and `main`.
 
 When the target branch has no `tools/check-pr.mjs`, CI warns and loads the proposed rules for that first adoption PR. This also applies to the first release from `develop` into an existing `main`. Have a separate reviewer inspect the proposed workflow, rule loader, test adapter and permissions before merging. Once the target has a checker, CI loads it from the exact target revision, even if the PR modifies or removes it.

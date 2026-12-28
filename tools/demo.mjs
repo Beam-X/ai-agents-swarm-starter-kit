@@ -2,7 +2,7 @@
 // Run in a child so it loads the example queue, even after the kit is customized.
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -24,6 +24,8 @@ export function exampleCheckout(parent) {
   ]) {
     cpSync(join(kit, name), join(root, name), { recursive: true });
   }
+  // The sample has no project lockfile, private packages or extra build steps.
+  cpSync(join(root, 'examples/word-count/Dockerfile'), join(root, 'tools/swarm/Dockerfile'));
   writeFileSync(join(root, 'package.json'), '{"private":true,"type":"module"}\n');
   for (const [file, data] of Object.entries({
     queue: [],
@@ -62,6 +64,11 @@ export function demo({ docker = false } = {}) {
     run('git', 'add', '.');
     run('git', 'commit', '--quiet', '-m', 'Initial example');
     run('git', 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    if (docker) {
+      for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT'])
+        if (process.env[key]) env[key] = process.env[key];
+      env.DOCKER_CONFIG = process.env.DOCKER_CONFIG || join(homedir(), '.docker');
+    }
     execFileSync(process.execPath, ['tools/rehearsal.mjs', ...(docker ? ['--docker'] : [])], {
       cwd,
       env,
