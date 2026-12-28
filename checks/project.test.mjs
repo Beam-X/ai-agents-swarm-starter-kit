@@ -33,7 +33,9 @@ test('project settings and all queued work are valid', () => {
 });
 
 test('scoped automation rejects protected files, cycles and missing test coverage', (t) => {
-  t.mock.property(project, 'writableRoots', ['src', 'tests']);
+  const previous = project.writableRoots;
+  t.after(() => { project.writableRoots = previous; });
+  project.writableRoots = ['src', 'tests'];
   assert.deepEqual(
     scopeViolations(['src/words.mjs', 'src/words.mjs.bak', 'src/../file'], example.scope),
     ['src/words.mjs.bak', 'src/../file'],
@@ -104,7 +106,9 @@ test('setup refuses to overwrite a project file and live actions need explicit c
 });
 test('fetch and push must point at the configured project', (t) => {
   const root = ready(t);
-  t.mock.property(project, 'repository', 'example/words');
+  const previous = project.repository;
+  t.after(() => { project.repository = previous; });
+  project.repository = 'example/words';
   git(root, 'remote', 'add', 'origin', 'git@github.com:example/words.git');
   checkOrigin(root);
   git(root, 'remote', 'set-url', '--push', 'origin', 'https://github.com/example/other.git');

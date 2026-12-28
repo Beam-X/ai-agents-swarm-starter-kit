@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
@@ -36,9 +36,11 @@ function fixture(t) {
 
 test('a base control can detect a new module, new named export or fixed runtime error', async (t) => {
   const { root, put } = fixture(t);
+  const alias = join(root, 'alias');
+  symlinkSync(root, alias, 'dir');
   put(file, prefix + "import {count} from '../src/words.mjs';\n" +
     "test('blank', () => assert.equal(count(null), 0));");
-  const detect = () => inspectTest(file, root, true, [lib]);
+  const detect = () => inspectTest(file, alias, true, [lib]);
   assert.match(await detect(), /src\/words.mjs/);
   put(lib, 'export const noop = () => {};');
   assert.match(await detect(), /count/);
@@ -94,12 +96,14 @@ test('the base keeps test helpers and data but never new production code', () =>
 
 test('a CommonJS control recognizes only a module added by this task', async (t) => {
   const { root, put } = fixture(t);
+  const alias = join(root, 'alias');
+  symlinkSync(root, alias, 'dir');
   const cjs = 'tests/new.test.cjs';
   const added = 'src/new.cjs';
   put(cjs, "const {test} = require('node:test'); const count = require('../src/new.cjs');\n" +
     "test('works', () => require('node:assert/strict').equal(count(), 1));");
   await assert.rejects(inspectTest(cjs, root, true, ['src/different.cjs']), /setup/);
-  assert.match(await inspectTest(cjs, root, true, [added]), /src\/new.cjs/);
+  assert.match(await inspectTest(cjs, alias, true, [added]), /src\/new.cjs/);
   put(added, 'module.exports = () => 1;');
   await inspectTest(cjs, root);
 });

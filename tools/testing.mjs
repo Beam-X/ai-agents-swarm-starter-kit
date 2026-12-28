@@ -1,6 +1,6 @@
 // Adapt this module and the verifier image together for another test runner.
 import { spawnSync } from 'node:child_process';
-import { existsSync, globSync } from 'node:fs';
+import { existsSync, globSync, realpathSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { run } from 'node:test';
@@ -61,6 +61,8 @@ function missingAPI(stderr, cwd, changed) {
 }
 
 export async function testCases(file, cwd, changed = []) {
+  // Node's diagnostics use canonical paths, including /private/var on macOS.
+  cwd = realpathSync(cwd);
   const rows = [];
   let stderr = '';
   let invalid;
