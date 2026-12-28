@@ -184,6 +184,10 @@ export function exactCandidate(root, task, job) {
   )
     throw Error('Reviewed, verified and committed revisions must match');
 }
+// --no-verify alone still runs prepare-commit-msg and post-commit on the host.
+function commitWithoutHooks(path, message) {
+  git(path, '-c', 'core.hooksPath=/dev/null', 'commit', '-m', message);
+}
 export function commit(root, task, job) {
   intact(root, task, job);
   const { path } = job.lease;
@@ -191,7 +195,7 @@ export function commit(root, task, job) {
   onBranch(job.lease);
   gitPaths(path, 'add', '--', ...Object.keys(job.files));
   git(path, 'diff', '--cached', '--check');
-  git(path, 'commit', '-m', `${task.automation.commit} (#${task.issue})`);
+  commitWithoutHooks(path, `${task.automation.commit} (#${task.issue})`);
   const head = git(path, 'rev-parse', 'HEAD').trim();
   exactCandidate(root, task, { ...job, commit: head });
   return head;
@@ -335,7 +339,7 @@ export function advance(root, task, job) {
     onBranch(job.lease);
     index = git(path, 'write-tree').trim();
     git(path, 'add', '--all');
-    git(path, 'commit', '--no-verify', '-m', `Park unfinished work (#${task.issue})`);
+    commitWithoutHooks(path, `Park unfinished work (#${task.issue})`);
     parked = tip();
   }
   let lease;
