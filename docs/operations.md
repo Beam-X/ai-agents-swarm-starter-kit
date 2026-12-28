@@ -10,7 +10,7 @@ An approval is tied to the task, dependency evidence, tracked sources and guidan
 
 ## Commands
 
-Use `node swarm.js` followed by the command. Replace `TASK` with a queue ID. Start with one task and publication off.
+Use `node swarm.mjs` followed by the command. Replace `TASK` with a queue ID. Start with one task and publication off.
 
 | Command | Effect |
 | --- | --- |
@@ -35,7 +35,7 @@ Use `node swarm.js` followed by the command. Replace `TASK` with a queue ID. Sta
 
 ## When a job stops
 
-1. Run `node swarm.js status` and `node swarm.js report TASK`. Check the last phase, issue, evidence and worktree before retrying.
+1. Run `node swarm.mjs status` and `node swarm.mjs report TASK`. Check the last phase, issue, evidence and worktree before retrying.
 2. For a subscription limit or missing login, restore access or wait for the allowance to return. Use `resume --live`. Do not copy credentials into prompts or the repository.
 3. For an unresolved product question, update the reviewed specification and record the decision. For an implementation failure, inspect the failing example before requesting another attempt. Keep the original assertion.
 4. If Git reports a conflict, stop the coordinator and preserve local work before recovery. Never remove an active lock. Inspect the worktree and follow the task-specific diagnostic. If a reviewed commit needs to be accepted, synchronize the dispatcher, run `refresh TASK`, then resume. Do not force-push or overwrite another checkout.
@@ -44,15 +44,15 @@ Use `node swarm.js` followed by the command. Replace `TASK` with a queue ID. Sta
 ## Usage and cost
 
 ```sh
-node swarm.js usage
-node swarm.js usage WORDS-01
-node swarm.js usage --month 2026-12
+node swarm.mjs usage
+node swarm.mjs usage WORDS-01
+node swarm.mjs usage --month 2026-12
 ```
 
 The report groups calls by task, issue and model, including failures and pending attempts. It distinguishes missing counters from zero. The coordinator uses CLI estimates when supplied. For optional rate estimates, pin a model and add its ID under `prices` in `agents/project.json`. Supply integer nanodollars per token under `input`, `output`, `read`, `write` and `hour` for uncached input, output, cache reads, short cache writes and one-hour writes. One USD per million tokens equals 1,000 nanodollars per token. Use `maxInput` to exclude requests above a pricing threshold.
 
 ```sh
-node swarm.js usage --month 2026-12 --claude-usd 30 --codex-usd 20
+node swarm.mjs usage --month 2026-12 --claude-usd 30 --codex-usd 20
 ```
 
 The amounts above are examples. Supply only the share of each subscription attributable to this project. The tool distributes whole cents across that month's priced calls by relative estimates. It refuses to allocate if that provider has missing prices. Allocation is an accounting convention. Check your invoices for actual charges. A published PR includes an aggregate usage line, never the monthly budget.

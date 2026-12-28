@@ -142,7 +142,7 @@ test('unaccepted worktree edits stop commit, replay and publication without chan
   const { root, run, job, delivery } = await checkout(t);
   await run();
   const saved = job();
-  const file = join(saved.lease.path, 'src/words.js');
+  const file = join(saved.lease.path, 'src/words.mjs');
   const edit = text(file) + '// unreviewed\n';
   writeFileSync(file, edit);
   for (const check of [delivery.intact, delivery.untouched, delivery.exactCandidate]) {
@@ -166,7 +166,7 @@ test('retry archives a blocked job and a replay conflict leaves the accepted bra
   await run();
   const { lease, commit } = job();
   assert.throws(() => supervisor.retry(root, id), /Only a blocked/);
-  const file = join(root, 'src/words.js');
+  const file = join(root, 'src/words.mjs');
   writeFileSync(file, text(file).replace('text.split', 'text.trim().split'));
   git(root, 'commit', '-am', 'Conflicting upstream change');
   git(root, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');

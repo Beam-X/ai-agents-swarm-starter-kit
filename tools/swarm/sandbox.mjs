@@ -45,7 +45,7 @@ export function prepare(root, base) {
 export function imageFor(root, base) {
   const image = read(imageFile(root, base))?.image;
   if (!/^sha256:[a-f0-9]{64}$/.test(image))
-    throw failure('SETUP', 'Run node swarm.js prepare first');
+    throw failure('SETUP', 'Run node swarm.mjs prepare first');
   return image;
 }
 // Each merge into develop needs its own image. Build it once and drop the previous ones.

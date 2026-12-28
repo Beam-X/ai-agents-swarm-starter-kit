@@ -11,7 +11,7 @@ export function projectTests(cwd = '.') {
     cwd,
     exclude: ['**/node_modules/**', '**/.git/**', '**/coverage/**', '**/dist/**'],
   }).filter((path) =>
-    path !== 'examples/word-count/words.test.js' && !/^checks\/[^/]+\.test\.mjs$/.test(path),
+    path !== 'examples/word-count/words.test.mjs' && !/^checks\/[^/]+\.test\.mjs$/.test(path),
   ).sort();
   const unsupported = files.filter((path) => !isTest(path));
   if (unsupported.length)

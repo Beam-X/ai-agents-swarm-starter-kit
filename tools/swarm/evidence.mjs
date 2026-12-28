@@ -295,10 +295,10 @@ export function proofFile(root, id) {
 export function reviewed(root, base, id) {
   const task = eligible(id);
   const record = read(proofFile(root, id));
-  if (!record) throw Error(`Run node swarm.js discover ${id} --live before starting work`);
+  if (!record) throw Error(`Run node swarm.mjs discover ${id} --live before starting work`);
   try {
     return validateApproval(evidence(root, base, task), record);
   } catch (error) {
-    throw Error(`${error.message} Use node swarm.js discover ${id} --live, then repeat this step.`);
+    throw Error(`${error.message} Use node swarm.mjs discover ${id} --live, then repeat this step.`);
   }
 }

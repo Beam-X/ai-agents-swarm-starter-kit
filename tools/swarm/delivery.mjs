@@ -250,7 +250,7 @@ function holds(path, commit) {
 }
 const edited = (id, retrying) =>
   Error(
-    `The worktree of ${id} differs from the accepted work. Undo only your own edits, or commit everything there${retrying ? '. Then retry.' : ` and run node swarm.js refresh ${id} to accept it. Then resume.`}`,
+    `The worktree of ${id} differs from the accepted work. Undo only your own edits, or commit everything there${retrying ? '. Then retry.' : ` and run node swarm.mjs refresh ${id} to accept it. Then resume.`}`,
   );
 // An edit that nobody accepted must not travel with recorded work or with an accepted commit. This
 // check only reads. It returns the accepted commit if a replay that was cut short left it unpacked.
@@ -284,16 +284,16 @@ function visible(id, path, base) {
   const lost = added.filter((name) => ignored.includes(name));
   if (lost.length)
     throw Error(
-      `Git ignores ${lost.join(', ')}, so it cannot be delivered. Remove it from the branch or change .gitignore in develop. Then run node swarm.js refresh ${id} and resume.`,
+      `Git ignores ${lost.join(', ')}, so it cannot be delivered. Remove it from the branch or change .gitignore in develop. Then run node swarm.mjs refresh ${id} and resume.`,
     );
 }
 const closedWorktree = ({ id, lease }) =>
   Error(
-    `The worktree of ${id} was closed. Rename or delete ${lease.branch}, then run node swarm.js retry ${id}.`,
+    `The worktree of ${id} was closed. Rename or delete ${lease.branch}, then run node swarm.mjs retry ${id}.`,
   );
 const unexpected = (task) =>
   Error(
-    `Unexpected commit on ${taskBranch(task)}. Inspect it, run node swarm.js refresh ${task.id} to keep it, then resume.`,
+    `Unexpected commit on ${taskBranch(task)}. Inspect it, run node swarm.mjs refresh ${task.id} to keep it, then resume.`,
   );
 
 // Prove that the worktree still holds this task's branch before a replay changes anything.
@@ -348,7 +348,7 @@ export function advance(root, task, job) {
   } catch (error) {
     // The dispatcher checks its own update. Look here only if it was stopped before it could answer.
     // A person can have a rebase of their own open by now, and that is no reason to give it up.
-    const next = `run node swarm.js refresh ${task.id} and resume`;
+    const next = `run node swarm.mjs refresh ${task.id} and resume`;
     const stopped =
       error.code === 'STOPPED' && halfway(job.lease, git(root, 'rev-parse', 'HEAD').trim(), next);
     if (stopped) throw stopped;
@@ -367,7 +367,7 @@ export function advance(root, task, job) {
   const appeared = gitPaths(path, 'ls-files', '--others', '--exclude-standard', '-z');
   if (appeared.length)
     throw Error(
-      `develop no longer ignores ${appeared.join(', ')}. Move it out of the worktree, or commit it and run node swarm.js refresh ${task.id}. Then resume.`,
+      `develop no longer ignores ${appeared.join(', ')}. Move it out of the worktree, or commit it and run node swarm.mjs refresh ${task.id}. Then resume.`,
     );
   // Leave nothing staged, so a staged version always belongs to a person.
   onBranch(lease);

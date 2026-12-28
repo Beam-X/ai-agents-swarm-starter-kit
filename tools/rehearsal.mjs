@@ -3,11 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { queue } from '../agents/plan.mjs';
+import { queue, testAsset } from '../agents/plan.mjs';
 import { directory, git, read } from './swarm/evidence.mjs';
 import { call } from './swarm/workspace.mjs';
 import { controlFiles, prepare, verify } from './swarm/sandbox.mjs';
-import { testAsset } from '../agents/plan.mjs';
 import { jobFile, supervise } from './swarm/supervisor.mjs';
 
 export function discovery(packet) {
@@ -18,7 +17,7 @@ export function discovery(packet) {
   };
   const observations = [
     cite('docs/goal.md', 'any run of whitespace', 'The goal includes tabs and line breaks.'),
-    cite('src/words.js', "split(' ')", 'Only literal spaces currently split words.'),
+    cite('src/words.mjs', "split(' ')", 'Only literal spaces currently split words.'),
   ];
   const { id, issue, scope } = packet.task;
   return {
@@ -31,7 +30,7 @@ export function discovery(packet) {
       success: 'Two words separated by a tab count as two.',
       failure: 'A tab and a newline on their own must count as zero words.',
       verification:
-        'Run node --test tests/words.test.js and confirm both new assertions detect the old splitter.',
+        'Run node --test tests/words.test.mjs and confirm both new assertions detect the old splitter.',
       gaps: [],
     },
     review: {
@@ -40,7 +39,7 @@ export function discovery(packet) {
         'A literal-space splitter counts a newline as a word. The blank-input case catches this.',
       citations: [
         cite(
-          'src/words.js',
+          'src/words.mjs',
           'filter(Boolean)',
           'Filtering empty tokens alone cannot remove a tab.',
         ),
@@ -66,18 +65,18 @@ async function respond(client, _model, prompt, _signal, { phase }, session) {
   }
   const config = read(session.file);
   const tool = (name, args) => call(config, name, args);
-  const path = 'tests/words.test.js';
+  const path = 'tests/words.test.mjs';
   if (phase === 'write') {
     await tool('read_file', { path });
     const tests = readFileSync(join(config.root, path), 'utf8');
     await tool('write_file', { path, content: tests + regression });
-    await tool('edit_file', { path: 'src/words.js', old: "split(' ')", new: 'split(/\\s+/)' });
+    await tool('edit_file', { path: 'src/words.mjs', old: "split(' ')", new: 'split(/\\s+/)' });
     return JSON.stringify({ summary: 'Added mixed whitespace checks and changed the splitter.' });
   }
   assert.equal(phase, 'review');
   assert.deepEqual(config.write, []);
   assert.match(data.diff, /counts mixed whitespace/);
-  assert.match(await tool('read_file', { path: 'src/words.js' }), /split\(\/\\s\+\//);
+  assert.match(await tool('read_file', { path: 'src/words.mjs' }), /split\(\/\\s\+\//);
   return JSON.stringify({
     decision: 'approve',
     reason: 'The assertions exercise the public counter on both mixed and blank input.',
@@ -133,7 +132,7 @@ async function dockerFixture(root, job, signal, progress) {
   });
   assert.ok(good.ok, good.message);
   assert.deepEqual(stages, ['project checks', 'negative control']);
-  const files = { ...job.files, 'src/words.js': readFileSync(join(root, 'src/words.js'), 'utf8') };
+  const files = { ...job.files, 'src/words.mjs': readFileSync(join(root, 'src/words.mjs'), 'utf8') };
   const broken = await verify(root, { ...job, files }, signal, (label, code) => {
     assert.equal(label, 'project checks');
     assert.equal(code, 1);

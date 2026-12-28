@@ -105,19 +105,19 @@ function replay(root, { id, path, branch, issue, base: old }, base) {
     } catch {
       // Nothing was open, or the same problem stops this command too.
     }
-    const stopped = halfway({ path, branch }, base, `run node swarm.js refresh ${id}`);
+    const stopped = halfway({ path, branch }, base, `run node swarm.mjs refresh ${id}`);
     if (stopped) throw stopped;
     if (!conflict)
       throw Error(
         heldBy(error) ??
-          `Git could not update ${branch}, but there is no conflict. Run node swarm.js refresh ${id} to see its message, and fix the cause.`,
+          `Git could not update ${branch}, but there is no conflict. Run node swarm.mjs refresh ${id} to see its message, and fix the cause.`,
       );
     const manual =
       command[0] === 'merge'
         ? `git ${folders} merge --ff ${base} and resolve the files`
         : `git ${folders} ${branches} ${command.join(' ')} and resolve the files. After each step run git ${folders} rebase --continue, or --skip to drop that commit`;
     throw Error(
-      `develop conflicts with this branch. In its worktree commit your work, run ${manual}. Then run node swarm.js refresh again.`,
+      `develop conflicts with this branch. In its worktree commit your work, run ${manual}. Then run node swarm.mjs refresh again.`,
     );
   }
 }
@@ -148,7 +148,7 @@ async function main([action = 'list', id, ...extra]) {
     const tasks = plan(queue, state, leases);
     if (action === 'list') {
       if (!tasks.length)
-        console.log('The queue is empty. Run node swarm.js demo or see docs/getting-started.md.');
+        console.log('The queue is empty. Run node swarm.mjs demo or see docs/getting-started.md.');
       for (const t of tasks)
         console.log(
           t.id.padEnd(12),
@@ -161,7 +161,7 @@ async function main([action = 'list', id, ...extra]) {
       return;
     }
     const task = tasks.find((t) => t.id === id);
-    if (!task) throw Error('Unknown task. Use node swarm.js list.');
+    if (!task) throw Error('Unknown task. Use node swarm.mjs list.');
     const record = join(dir, `${id}.json`);
     if (action === 'issue') return console.log(issueText(task));
     if (['scope', 'close', 'pr', 'refresh'].includes(action)) {

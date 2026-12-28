@@ -43,8 +43,8 @@ test('a checkout above 40 MB reaches Docker in full and a surviving control refu
   const { prepare, verify } = await import(pathToFileURL(join(root, 'tools/swarm/sandbox.mjs')));
   prepare(root, base);
   assert.ok(Number(output('size')) > 45_000_000);
-  const tests = { 'tests/words.test.js': 'test', 'tests/cases.js': 'helper' };
-  const files = { 'src/words.js': 'code', ...tests };
+  const tests = { 'tests/words.test.mjs': 'test', 'tests/cases.js': 'helper' };
+  const files = { 'src/words.mjs': 'code', ...tests };
   const result = await verify(root, { base, id: 'WORDS-01', files }, undefined, () => {});
   assert.equal(result.ok, false);
   assert.match(result.message, /Control survived/);
@@ -52,5 +52,5 @@ test('a checkout above 40 MB reaches Docker in full and a surviving control refu
   assert.deepEqual(calls.map((entry) => entry.mode), ['verify', 'control']);
   assert.deepEqual(calls[0].files, files);
   assert.deepEqual(calls[1].files, tests);
-  assert.deepEqual(calls[1].changed, ['src/words.js']);
+  assert.deepEqual(calls[1].changed, ['src/words.mjs']);
 });

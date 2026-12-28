@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
 
+// All executable modules load this file, including direct test and mutation commands.
+const [major, minor] = process.versions.node.split('.').map(Number);
+if (major < 24 || (major === 24 && minor < 2) || typeof import.meta.main !== 'boolean')
+  throw Error('Use Node.js 24.2 or newer. These scripts require import.meta.main.');
+
 const read = (file) => JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'));
 export const project = read('./project.json');
 export const mutations = read('./mutations.json');
@@ -13,7 +18,7 @@ export function validRepo(name) {
 }
 export function repository() {
   if (!validRepo(project.repository))
-    throw Error('Configure this copy with node swarm.js init OWNER/REPO before live use.');
+    throw Error('Configure this copy with node swarm.mjs init OWNER/REPO before live use.');
   return project.repository;
 }
 export function validateProject() {

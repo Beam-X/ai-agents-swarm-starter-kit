@@ -7,8 +7,8 @@ import { example } from '../tools/init.mjs';
 import { git } from '../tools/swarm/evidence.mjs';
 import { invoke, ok, ready } from './fixture.mjs';
 
-const path = 'tests/words.test.js';
-const source = 'src/words.js';
+const path = 'tests/words.test.mjs';
+const source = 'src/words.mjs';
 const old = 'extra spaces and empty input do not add words';
 const change = { path, name: old, reason: 'Blank input now returns one per the new contract.' };
 const broken = 'export const countWords = s => s.trim() ? s.trim().split(/\\s+/).length : 1;\n';

@@ -6,12 +6,12 @@
 
 ## Try it offline
 
-Use **Node.js 24** and **Git** on macOS, Linux or WSL. There is no dependency install, model login or API key for this exercise.
+Use **Node.js 24.2+** and **Git** on macOS, Linux or WSL. There is no dependency install, model login or API key for this exercise.
 
 ```sh
 git clone https://github.com/Beam-X/ai-agents-swarm-starter-kit.git
 cd ai-agents-swarm-starter-kit
-node swarm.js demo
+node swarm.mjs demo
 ```
 
 The example starts with a word counter that only recognizes spaces. Paste three words separated by a tab and a newline and it counts one. The assignment is to fix that without breaking existing behavior.
@@ -53,11 +53,11 @@ The included verifier runs JavaScript tests with Node’s built-in test runner. 
 
 | Command | Purpose |
 | --- | --- |
-| `node swarm.js help` | See the main commands |
-| `node swarm.js example` | Print a sample issue title and body |
-| `node swarm.js list` | See queued tasks and active worktrees |
-| `node swarm.js status` | Check progress and blockers |
-| `node swarm.js usage` | See recorded tokens and available estimates per task |
+| `node swarm.mjs help` | See the main commands |
+| `node swarm.mjs example` | Print a sample issue title and body |
+| `node swarm.mjs list` | See queued tasks and active worktrees |
+| `node swarm.mjs status` | Check progress and blockers |
+| `node swarm.mjs usage` | See recorded tokens and available estimates per task |
 | `npm run mutations` | Introduce two deliberate defects in disposable copies of the example |
 | `npm run verify` | Run the kit tests, project suite, mutations and offline demo |
 

@@ -12,10 +12,9 @@ export function exampleCheckout(parent) {
   mkdirSync(root);
   for (const name of [
     'tools',
-    'swarm.js',
+    'swarm.mjs',
     'AGENTS.md',
     '.gitignore',
-    'package.json',
     'examples/word-count',
     'agents/config.mjs',
     'agents/discovery.mjs',
@@ -25,6 +24,7 @@ export function exampleCheckout(parent) {
   ]) {
     cpSync(join(kit, name), join(root, name), { recursive: true });
   }
+  writeFileSync(join(root, 'package.json'), '{"private":true,"type":"module"}\n');
   for (const [file, data] of Object.entries({
     queue: [],
     state: { accepted: {}, blocked: {} },
@@ -55,7 +55,7 @@ export function demo({ docker = false } = {}) {
     const run = (cmd, ...args) =>
       execFileSync(cmd, args, { cwd, env, stdio: ['ignore', 'pipe', 'inherit'], timeout: 60000 });
     console.log('Offline demo • scripted agents, real Git worktree and real tests');
-    run(process.execPath, 'swarm.js', 'init', 'example/words', '--example', '1');
+    run(process.execPath, 'swarm.mjs', 'init', 'example/words', '--example', '1');
     run('git', 'init', '--quiet', '-b', 'develop');
     run('git', 'config', 'user.name', 'Demo');
     run('git', 'config', 'user.email', 'demo@example.invalid');

@@ -4,7 +4,7 @@ Keep the coordination code together until you need to update multiple independen
 
 ## Existing projects
 
-Start on an issue branch in a clean clone. Bring over `swarm.js`, `tools/`, `agents/`, `checks/` and `examples/word-count/`. Merge the package scripts, ignore rules, agent guidance and CI into your existing files. Preserve your repository's own policies and license. Use Node.js 24 to run the coordinator. Keep the two headings `## Feature tests` and `## Limits` in `AGENTS.md` because the coordinator includes those sections in the coding prompts. Keep the verification playbook and sample for the offline tests.
+Start on an issue branch in a clean clone. Bring over `swarm.mjs`, `tools/`, `agents/`, `checks/` and `examples/word-count/`. Merge the package scripts, ignore rules, agent guidance and CI into your existing files. Preserve your repository's own policies and license. Use Node.js 24.2 or newer to run the coordinator. Keep the two headings `## Feature tests` and `## Limits` in `AGENTS.md` because the coordinator includes those sections in the coding prompts. Keep the verification playbook and sample for the offline tests.
 
 The default layout uses `src/` for application code, `tests/` for project tests and `checks/` for tests of the coordinator itself. Use dedicated writable directories. Keep agent configuration, CI, tests of the coordinator and business decisions outside those directories. The coordinator expects a GitHub origin and the branches `develop` and `main`.
 
@@ -18,7 +18,7 @@ The default layout uses `src/` for application code, `tests/` for project tests 
 | [mutations.json](../agents/mutations.json) | Optional named, deliberate defects for tasks that test existing behavior. |
 | [verification.md](../agents/playbooks/verification.md) | Guidance for the writer and independent reviewer. Add other playbooks as needed. |
 
-`node swarm.js init OWNER/REPO` sets the repository once. The live coordinator checks both fetch and push URLs against it. A CLI model value of `default` omits the model flag. To pin one, replace it with an ID that your signed-in CLI accepts. Model names and rates are separate choices.
+`node swarm.mjs init OWNER/REPO` sets the repository once. The live coordinator checks both fetch and push URLs against it. A CLI model value of `default` omits the model flag. To pin one, replace it with an ID that your signed-in CLI accepts. Model names and rates are separate choices.
 
 ## Describe a task
 
@@ -32,7 +32,7 @@ Start with the complete [word-count entry](../examples/word-count/task.json). Pu
 - Name every test file under `automation.tests`. Each must exercise the change. A protected test outside scope must already be in the evidence. Use the same test paths in the reviewed assignment.
 - Set `automation.check` to the behavior to verify and `automation.commit` to a short imperative subject. The coordinator appends the issue reference.
 
-Run `node swarm.js list` to validate the queue. Then use `node swarm.js issue TEXT-02` to print the title and body for the assigned issue. Copy the full objective, acceptance text and backtick-quoted paths. A task refuses a mismatched issue or an issue edited during the run.
+Run `node swarm.mjs list` to validate the queue. Then use `node swarm.mjs issue TEXT-02` to print the title and body for the assigned issue. Copy the full objective, acceptance text and backtick-quoted paths. A task refuses a mismatched issue or an issue edited during the run.
 
 For a read-only investigation, omit `automation`, set `scope` to `read-only` and supply `sources` as a list of committed files. Dispatch with `discover TASK --live`. For a business decision, use `role` of `human`, `writer` of `null`, `scope` of `read-only` and no automation. Other tasks can name its ID in `dependencies`. Record the decision under `accepted` before dispatching dependent tasks.
 
@@ -54,7 +54,7 @@ Only use IDs that exist in the queue. Keep each ID in one register at most. A de
 ```json
 {
   "extra-word": {
-    "path": "src/words.js",
+    "path": "src/words.mjs",
     "find": ".length",
     "replace": ".length + 1"
   }

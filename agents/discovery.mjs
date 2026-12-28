@@ -40,7 +40,7 @@ export function discoverPrompt(packet, feedback) {
     'For every feature or fix, map acceptance examples to named automated tests in verification. Include a regression for a bug fix. Give the command and expected failing and passing behavior. If required tests are outside scope and absent, record a gap.',
     coverage(packet.task).length
       ? `Use the assigned test paths ${coverage(packet.task).join(', ')}. Leave tests outside the scope unchanged.`
-      : 'For code tasks give the repository-relative test path, for example tests/words.test.js.',
+      : 'For code tasks give the repository-relative test path, for example tests/words.test.mjs.',
     'Return only JSON with this shape, echoing the supplied task ID, issue and scope.',
     '{"id":"...","issue":1,"scope":"...","observations":[],"assignment":"...","success":"given, action and expected effect","failure":"counterexample and rejected effect","verification":"what to run and inspect","gaps":[]}',
     cite,
@@ -161,7 +161,7 @@ export function approval(packet, proposal, review) {
   return { ...result, receipt: digest(result) };
 }
 export function validateApproval(packet, record) {
-  requireThat(record, 'Run node swarm.js discover TASK --live before starting work');
+  requireThat(record, 'Run node swarm.mjs discover TASK --live before starting work');
   const expected = approval(packet, record.proposal, record.review);
   requireThat(
     digest(record) === digest(expected),

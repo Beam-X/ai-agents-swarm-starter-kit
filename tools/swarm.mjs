@@ -68,7 +68,7 @@ async function main() {
       Object.keys(values).some((k) => !reporting.includes(k))
     )
       throw Error(
-        'Use node swarm.js usage [TASK] [--month YYYY-MM] [--claude-usd AMOUNT] [--codex-usd AMOUNT]',
+        'Use node swarm.mjs usage [TASK] [--month YYYY-MM] [--claude-usd AMOUNT] [--codex-usd AMOUNT]',
       );
     return print(usageReport(dir, id, values));
   }
@@ -77,7 +77,7 @@ async function main() {
   if (['start', 'discover', 'resume'].includes(action)) {
     if (values.branch || values.base) throw Error('Branch and base options are for smoke only');
     if (!values.live)
-      throw Error('Live CLI runs require --live. Use node swarm.js demo to rehearse offline.');
+      throw Error('Live CLI runs require --live. Use node swarm.mjs demo to rehearse offline.');
     const jobs = Number(values.jobs ?? 1),
       retryMinutes = Number(values['retry-minutes'] ?? 0);
     if (
@@ -102,7 +102,7 @@ async function main() {
   }
   if (action === 'smoke') {
     if (ids.length || Object.keys(values).some((k) => !['branch', 'base'].includes(k)))
-      throw Error('Use node swarm.js smoke [--branch issue/N-task --base REF]');
+      throw Error('Use node swarm.mjs smoke [--branch issue/N-task --base REF]');
     const job = smokeJob(root, base, values.branch, values.base ?? 'origin/develop');
     const result = await verify(root, job, undefined, (name, code, log) => {
       console.log(name, code);

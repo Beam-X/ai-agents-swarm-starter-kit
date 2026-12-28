@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countWords } from '../src/words.js';
+import { countWords } from '../src/words.mjs';
 
 test('counts words separated by spaces', () => {
   assert.equal(countWords('hello world'), 2);

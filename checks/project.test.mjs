@@ -35,8 +35,8 @@ test('project settings and all queued work are valid', () => {
 test('scoped automation rejects protected files, cycles and missing test coverage', (t) => {
   t.mock.property(project, 'writableRoots', ['src', 'tests']);
   assert.deepEqual(
-    scopeViolations(['src/words.js', 'src/words.js.bak', 'src/../file'], example.scope),
-    ['src/words.js.bak', 'src/../file'],
+    scopeViolations(['src/words.mjs', 'src/words.mjs.bak', 'src/../file'], example.scope),
+    ['src/words.mjs.bak', 'src/../file'],
   );
   for (const scope of ['tools/cli.js', 'src/../secret', 'agents/queue.json', 'checks/helper.js'])
     assert.throws(() => plan([{ ...example, scope }], empty));
@@ -78,7 +78,7 @@ test('PR rules tie the issue to the branch, commits, receipt and release source'
 test('setup refuses to overwrite a project file and live actions need explicit consent', (t) => {
   const root = scratch(t);
   mkdirSync(join(root, 'src'));
-  const file = join(root, 'src', 'words.js');
+  const file = join(root, 'src', 'words.mjs');
   writeFileSync(file, 'keep me');
   assert.notEqual(cli(root, 'init', 'test/demo', '--example', '19').status, 0);
   assert.equal(readFileSync(file, 'utf8'), 'keep me');
@@ -151,8 +151,8 @@ test('replay verifies an unrelated merge without another model call and protects
 });
 
 test('only tests travel into the base control and a mutation requires exactly one match', () => {
-  const files = { 'src/words.js': 'code', 'tests/words.test.js': 'assertions' };
-  assert.deepEqual(controlFiles(example, files), { 'tests/words.test.js': 'assertions' });
+  const files = { 'src/words.mjs': 'code', 'tests/words.test.mjs': 'assertions' };
+  assert.deepEqual(controlFiles(example, files), { 'tests/words.test.mjs': 'assertions' });
   assert.throws(() => mutate('aaa', { find: 'a', replace: 'b' }), /exactly one/);
   assert.equal(mutate('abc', { find: 'a', replace: 'b' }), 'bbc');
 });
@@ -195,7 +195,7 @@ test('the PR checker evaluates all commits against the queue from the target', (
       encoding: 'utf8',
     });
   };
-  writeFileSync(join(root, 'src/words.js'), 'export const countWords = () => 1;\n');
+  writeFileSync(join(root, 'src/words.mjs'), 'export const countWords = () => 1;\n');
   git(root, 'commit', '-am', 'Feature (#1)');
   ok(evaluate());
   writeFileSync(join(root, 'agents/queue.json'), '[]\n');
@@ -208,9 +208,30 @@ test('the PR checker evaluates all commits against the queue from the target', (
 
 test('inspect flags oversized evidence and identifies the largest file before discovery', (t) => {
   const root = ready(t);
-  writeFileSync(join(root, 'src/words.js'), '// ' + 'x'.repeat(54000));
+  writeFileSync(join(root, 'src/words.mjs'), '// ' + 'x'.repeat(54000));
   git(root, 'commit', '-am', 'Large source');
   const result = cli(root, 'inspect', 'WORDS-01');
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Narrow the evidence.*src\/words.js.*54\d{3}/);
+  assert.match(result.stderr, /Narrow the evidence.*src\/words.mjs.*54\d{3}/);
+});
+
+test('CommonJS projects can run the demo and configure the example without changing module type', (t) => {
+  const root = scratch(t);
+  const pkg = JSON.stringify({ type: 'commonjs', private: true });
+  writeFileSync(join(root, 'package.json'), pkg);
+  ok(cli(root, 'demo'));
+  ok(cli(root, 'init', 'example/words', '--example', '1'));
+  ok(invoke(root, 'tools/testing.mjs'));
+  assert.equal(readFileSync(join(root, 'package.json'), 'utf8'), pkg);
+});
+
+test('unsupported Node versions fail both the CLI and direct verification scripts', (t) => {
+  const root = scratch(t);
+  writeFileSync(join(root, 'old.mjs'),
+    "Object.defineProperty(process.versions, 'node', {value:'24.1.0'});\n");
+  for (const script of ['swarm.mjs', 'tools/testing.mjs', 'tools/mutations.mjs']) {
+    const result = invoke(root, '--import', './old.mjs', script);
+    assert.notEqual(result.status, 0, script);
+    assert.match(result.stderr, /Node.js 24\.2/);
+  }
 });

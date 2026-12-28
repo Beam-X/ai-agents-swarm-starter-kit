@@ -196,7 +196,7 @@ function selected(root, dir, base, task) {
   const reason = !available(dir, task.id)
     ? 'waits for a path or a place that another worktree holds.'
     : job?.phase === 'blocked' && !reopened(root, base, job)
-      ? `stays blocked. Read node swarm.js report ${task.id}.`
+      ? `stays blocked. Read node swarm.mjs report ${task.id}.`
       : undefined;
   if (reason) console.log(task.id, reason);
   return !reason;
@@ -254,7 +254,7 @@ function carry(root, task, job, packet) {
   if (job.phase === 'published') return job;
   if (job.base !== packet.base && merged(root, job, packet.base))
     throw Error(
-      `This change is already in develop. Run node swarm.js close ${task.id}. To add to it, commit more work and run node swarm.js refresh ${task.id}.`,
+      `This change is already in develop. Run node swarm.mjs close ${task.id}. To add to it, commit more work and run node swarm.mjs refresh ${task.id}.`,
     );
   if (job.base === packet.base && !handedOver(root, job)) return job;
   if (job.input !== identity(packet)) {
@@ -318,7 +318,7 @@ export async function run(
         if (!batch.discoveryOnly && finished(root, saved)) {
           if (saved.phase !== 'published')
             console.log(
-              `${id} was closed after its commit. Use node swarm.js retry ${id} to repeat it.`,
+              `${id} was closed after its commit. Use node swarm.mjs retry ${id} to repeat it.`,
             );
           return;
         }
@@ -525,7 +525,7 @@ export async function run(
     if (!['finished', 'waiting'].includes(batch.state))
       throw failure(
         batch.state === 'stopped' ? 'STOP' : interrupted,
-        `Batch ${batch.state}. Inspect node swarm.js status.`,
+        `Batch ${batch.state}. Inspect node swarm.mjs status.`,
       );
   } finally {
     clearInterval(monitor);

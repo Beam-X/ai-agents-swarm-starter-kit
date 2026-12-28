@@ -21,7 +21,7 @@ export const invoke = (cwd, ...args) => {
   };
   return spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env, timeout: 60000 });
 };
-export const cli = (root, ...args) => invoke(root, 'swarm.js', ...args);
+export const cli = (root, ...args) => invoke(root, 'swarm.mjs', ...args);
 export const ok = (r) => assert.equal(r.status, 0, r.stderr + ' ' + r.stdout);
 export function ready(t) {
   const root = scratch(t);

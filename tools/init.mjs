@@ -12,7 +12,7 @@ const json = (data) => JSON.stringify(data, null, 2) + '\n';
 
 // Only called by the local init command. The controller never runs this for an agent.
 export function initialize(root, name, number) {
-  if (!validRepo(name)) throw Error('Use node swarm.js init OWNER/REPO [--example ISSUE_NUMBER]');
+  if (!validRepo(name)) throw Error('Use node swarm.mjs init OWNER/REPO [--example ISSUE_NUMBER]');
   const config = join(root, 'agents/project.json');
   if (project.repository || JSON.parse(readFileSync(config)).repository)
     throw Error('Already configured. Edit agents/project.json in a reviewed change.');
@@ -31,8 +31,8 @@ export function initialize(root, name, number) {
       throw Error('Example setup needs a fresh starter with an empty queue.');
     plan([task]);
     const copies = {
-      'src/words.js': 'words.js',
-      'tests/words.test.js': 'words.test.js',
+      'src/words.mjs': 'words.mjs',
+      'tests/words.test.mjs': 'words.test.mjs',
       'docs/goal.md': 'goal.md',
     };
     const entries = Object.entries(copies).map(([out, src]) => [resolve(root, out), sample(src)]);

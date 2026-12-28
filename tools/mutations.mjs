@@ -23,11 +23,11 @@ export async function exercise() {
   try {
     mkdirSync(join(root, 'src'));
     mkdirSync(join(root, 'tests'));
-    const file = 'tests/words.test.js';
-    const target = join(root, 'src/words.js');
-    const original = sample('words.js');
+    const file = 'tests/words.test.mjs';
+    const target = join(root, 'src/words.mjs');
+    const original = sample('words.mjs');
     writeFileSync(target, original);
-    writeFileSync(join(root, file), sample('words.test.js'));
+    writeFileSync(join(root, file), sample('words.test.mjs'));
     await inspectTest(file, root);
     for (const change of [
       { find: '.filter(Boolean)', replace: '', title: 'Count empty spaces as words' },
