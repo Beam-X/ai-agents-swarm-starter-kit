@@ -5,7 +5,7 @@ import { dirname, resolve } from 'node:path';
 import { mutations, project } from '../../agents/config.mjs';
 import { isTest, plan, queue, scopeViolations, testAsset } from '../../agents/plan.mjs';
 import { exercise, mutate } from '../mutations.mjs';
-import { inspectTest, projectTests, suite, testCases } from '../testing.mjs';
+import { inspectTest, projectCases, projectTests, suite } from '../testing.mjs';
 import { maintained } from './candidate.mjs';
 
 function target(name) {
@@ -41,25 +41,24 @@ function apply(files, allowRemoval) {
 // Compare names as a multiset so replacing a case or dropping a duplicate is visible.
 async function verifyTests(task, originals) {
   const { tests } = task.automation;
-  suite('.', tests);
+  const files = projectTests('.', tests);
+  const candidate = await projectCases(files, { required: tests });
   const assets = Object.keys(originals);
-  const compare = assets.some((path) => !isTest(path)) ? projectTests() : assets;
-  const names = new Map();
-  for (const path of new Set([...tests, ...compare]))
-    names.set(path, await inspectTest(path));
+  const compare = (assets.some((path) => !isTest(path)) ? files : assets)
+    .filter((path) => originals[path] !== null);
   apply(originals, true);
+  const previous = await projectCases(compare, { original: true });
   const allowed = [...(task.retiredTests ?? [])];
   const problems = [];
   for (const path of compare) {
-    if (originals[path] === null) continue;
-    const current = names.get(path);
-    for (const { name, failed } of await testCases(path, '.')) {
+    const current = candidate.get(path).map((row) => row.name);
+    for (const { name, failed } of previous.get(path)) {
       const index = current.indexOf(name);
       if (index >= 0) current.splice(index, 1);
       if (!failed && index >= 0) continue;
       const reason = allowed.findIndex((entry) => entry.path === path && entry.name === name);
       if (reason >= 0) allowed.splice(reason, 1);
-      else problems.push(`${path} / ${name} (${failed ? 'original assertion failed' : 'removed'})`);
+      else problems.push(`${path} / ${name} (${failed ? 'original case failed' : 'removed or skipped'})`);
     }
   }
   if (problems.length) throw Error('Restore original tests or obtain a reviewed reason:\n' + problems.join('\n'));

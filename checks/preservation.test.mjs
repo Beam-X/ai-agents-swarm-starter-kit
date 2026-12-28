@@ -115,3 +115,69 @@ test('the manual PR draft carries the planned reason and original test name', (t
   assert.ok(draft.stdout.includes(old));
   assert.ok(draft.stdout.includes(change.reason));
 });
+
+test('a task can enable a skipped case but cannot skip a required case', (t) => {
+  const root = ready(t);
+  const original = load(root, path);
+  const enabled = original + tab;
+  const skipped = original + tab.replace("test('tabs'", "test.skip('tabs'");
+  writeFileSync(join(root, path), skipped);
+  ok(stage(root, 'verify', { [source]: broken.replace(': 1;', ': 0;'), [path]: enabled }));
+  writeFileSync(join(root, path), enabled);
+  const result = stage(root, 'verify', { [path]: skipped });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /skips/);
+});
+
+test('a thrown original case needs the same approval as a broken assertion', (t) => {
+  const root = ready(t);
+  const original = load(root, path);
+  const files = {
+    [source]: `export function countWords(s) {
+      if (!s.trim()) throw new RangeError('blank input');
+      return s.trim().split(/\\s+/).length;
+    }`,
+    [path]: original.slice(0, original.indexOf("test('extra")) + tab +
+      "test('rejects blank input', () => assert.throws(() => countWords(''), RangeError));",
+  };
+  const rejected = stage(root, 'verify', files);
+  assert.notEqual(rejected.status, 0);
+  assert.ok(rejected.stderr.includes(old), rejected.stderr);
+  const retirement = { ...change, reason: 'Blank input must raise a RangeError under the new rule.' };
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([{ ...example, retiredTests: [retirement] }]));
+  writeFileSync(join(root, path), original);
+  ok(stage(root, 'verify', files));
+});
+
+test('helper comparisons tolerate previous skips, run each version once and catch new skips', (t) => {
+  const root = ready(t);
+  const helper = 'tests/settings.js';
+  const task = { ...example, scope: [...example.scope, helper] };
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+  writeFileSync(join(root, helper), 'export const skip = false;');
+  writeFileSync(join(root, 'tests/other.test.mjs'), `
+    import test from 'node:test';
+    import {appendFileSync} from 'node:fs';
+    import {skip} from './settings.js';
+    appendFileSync('runs', 'x');
+    test.skip('later', () => {});
+    test.todo('pending');
+    test('existing', {skip}, () => {});
+  `);
+  ok(stage(root, 'verify', { [helper]: 'export const skip = false; // updated' }));
+  assert.equal(load(root, 'runs'), 'xx');
+  const skipped = stage(root, 'verify', { [helper]: 'export const skip = true;' });
+  assert.notEqual(skipped.status, 0);
+  assert.match(skipped.stderr, /existing.*removed/);
+});
+
+test('an unrelated failure still prevents verification after a fixture change', (t) => {
+  const root = ready(t);
+  const helper = 'tests/settings.js';
+  writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([{ ...example, scope: [...example.scope, helper] }]));
+  writeFileSync(join(root, 'tests/other.test.mjs'),
+    "import test from 'node:test'; test('important',()=>{throw Error('wrong value')});");
+  const result = stage(root, 'verify', { [helper]: 'export const value = true;' });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stdout + result.stderr, /important/);
+});

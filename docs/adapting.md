@@ -55,7 +55,9 @@ Only use IDs that exist in the queue. Keep each ID in one register at most. A de
 
 When a changed module or export is missing at load time, the verifier retries with a throwing stub in the test process. It keeps existing exports and allows up to 16 missing modules or names per file. Exercise the API because importing a function or only checking its type can pass with the stub. Unrelated import errors, setup failures, empty test files, timeouts and skips do not count.
 
-**Existing coverage.** Keep original test names and behavior. When a test file changes, the verifier also runs the original cases against the new code. A helper or fixture change triggers a comparison across the whole test directory. A missing case or broken assertion stops verification. An intentional change needs a separate planning review and a reason on the issue. Put a list like this at the top level of the task and regenerate the issue text before dispatch.
+**Existing coverage.** Keep original test names and behavior. When a test file changes, the verifier also runs the original cases against the new code. A helper or fixture change triggers a comparison across the whole test directory. The verifier runs up to four files in parallel and records the candidate cases during the suite run.
+
+The verifier ignores previously skipped and pending cases when comparing versions. Required test files must run without skips. Removing or disabling an active case, breaking an assertion or throwing in an original case requires a separate planning review and a reason on the issue. Put a list like this at the top level of the task and regenerate the issue text before dispatch.
 
 ```json
 {

@@ -7,7 +7,7 @@ import { run } from 'node:test';
 import { project } from '../agents/config.mjs';
 import { isTest } from '../agents/plan.mjs';
 
-export function projectTests(cwd = '.') {
+export function projectTests(cwd = '.', required = []) {
   const files = globSync('**/*.{test,spec}.{js,mjs,cjs,jsx,ts,mts,cts,tsx}', {
     cwd,
     exclude: ['**/node_modules/**', '**/.git/**', '**/coverage/**', '**/dist/**'],
@@ -22,13 +22,13 @@ export function projectTests(cwd = '.') {
   if (unsupported.length)
     throw Error('Unsupported tests. Move to tests/**/*.test.{js,mjs,cjs} or adapt the runner:\n' +
       unsupported.join('\n'));
+  for (const path of required)
+    if (!runnable.includes(path)) throw Error('Missing required test ' + path);
   return runnable;
 }
 
 export function suite(cwd = '.', required = []) {
-  const files = projectTests(cwd);
-  for (const path of required)
-    if (!isTest(path) || !files.includes(path)) throw Error('Missing required test ' + path);
+  const files = projectTests(cwd, required);
   if (!files.length) {
     console.log('No project tests yet. The kit checks and demo run independently.');
     return;
@@ -68,7 +68,7 @@ function missingAPI(stderr, cwd, changed) {
     return { path, name, format: esm ? 'module' : 'commonjs' };
 }
 
-async function collect(file, cwd, changed, stubs) {
+async function collect(file, cwd, { changed, stubs, strict, original }) {
   const loader = new URL('./control-stubs.mjs', import.meta.url);
   loader.searchParams.set('stubs', JSON.stringify(stubs));
   const execArgv = stubs.length ? ['--import', loader.href] : [];
@@ -82,9 +82,11 @@ async function collect(file, cwd, changed, stubs) {
     const failure = data.details.error;
     // Drain the stream before throwing so the test runner releases its exception handlers.
     const reject = () => {
-      invalid ??= Error(`${file} must run without skips or setup errors. Check ${data.name}.`);
+      const detail = failure?.cause?.stack || stderr;
+      invalid ??= Error(`${file} must run without skips or setup errors. Check ${data.name}.\n${detail}`);
     };
-    if (data.skip !== undefined || data.todo !== undefined) reject();
+    const skipped = data.skip !== undefined || data.todo !== undefined;
+    if (skipped && strict) reject();
     if (data.name === file && data.line === 1 && data.column === 1) {
       if (!failure) continue; // Empty files get a synthetic pass from node:test.
       missing = failure.failureType === 'testCodeFailure' && !rows.length &&
@@ -94,28 +96,28 @@ async function collect(file, cwd, changed, stubs) {
     }
     if (failure?.failureType === 'subtestsFailed') continue;
     // A missing method or result field throws at the call site in the passing candidate test.
-    if (failure && (failure.failureType !== 'testCodeFailure' ||
-        (!changed.length && failure.cause?.code !== 'ERR_ASSERTION'))) reject();
+    if (failure && (failure.failureType !== 'testCodeFailure' || data.details.type === 'suite' ||
+        (!original && !skipped && !changed.length && failure.cause?.code !== 'ERR_ASSERTION'))) reject();
     if (data.details.type === 'suite') continue;
-    rows.push({ name: data.name, failed: type === 'test:fail' });
+    rows.push({ name: data.name, failed: type === 'test:fail', skipped, message: failure?.cause?.message });
   }
   if (invalid) throw invalid;
   return { rows, missing };
 }
 
-export async function testCases(file, cwd, changed = []) {
+async function testCases(file, cwd, { changed = [], strict = true, original = false } = {}) {
   // Node's diagnostics use canonical paths, including /private/var on macOS.
   cwd = realpathSync(cwd);
   const stubs = [];
   for (;;) {
-    const { rows, missing } = await collect(file, cwd, changed, stubs);
+    const { rows, missing } = await collect(file, cwd, { changed, stubs, strict, original });
     if (!missing) {
-      if (!rows.length) throw Error('Missing test results for ' + file);
+      if (strict && !rows.length) throw Error('Missing test results for ' + file);
       if (stubs.length) {
         const api = stubs.map(({ path, name }) => relative(cwd, path) + (name ? '#' + name : ''));
         for (const row of rows) if (row.failed) row.name += ` (${api.join(', ')})`;
       }
-      return rows;
+      return rows.filter((row) => !row.skipped);
     }
     // Linking reports only the first absent export. Bound retries and require progress.
     if (stubs.length >= 16 || stubs.some((s) => s.path === missing.path && s.name === missing.name))
@@ -124,9 +126,29 @@ export async function testCases(file, cwd, changed = []) {
   }
 }
 
+// Each worker starts one isolated test file at a time. Keep cases attributed to the
+// entry file even when a shared helper registers them. Drain workers before restoring files.
+export async function projectCases(files, { required = [], original = false } = {}) {
+  const pending = files.values();
+  const results = new Map();
+  async function worker() {
+    for (const file of pending) {
+      const rows = await testCases(file, '.', { strict: required.includes(file), original });
+      const failed = rows.find((row) => row.failed);
+      if (!original && failed)
+        throw Error(`${file} failed in ${failed.name}\n${failed.message ?? ''}`);
+      results.set(file, rows);
+    }
+  }
+  const workers = Array.from({ length: Math.min(4, files.length) }, worker);
+  const failure = (await Promise.allSettled(workers)).find((r) => r.status === 'rejected');
+  if (failure) throw failure.reason;
+  return results;
+}
+
 // An explicit mutation must still fail by assertion. Only the base comparison supplies paths.
 export async function inspectTest(file, cwd = '.', expectFailure = false, changed = []) {
-  const rows = await testCases(file, cwd, expectFailure ? changed : []);
+  const rows = await testCases(file, cwd, { changed: expectFailure ? changed : [] });
   const detected = rows.find((row) => row.failed);
   if (expectFailure && !detected)
     throw Error(file + ' passed without the requested behavior. Strengthen its assertions.');
