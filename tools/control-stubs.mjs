@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-const entries = JSON.parse(new URL(import.meta.url).searchParams.get('stubs'));
+// Consume the runner's private argument before the test reads process.argv.
+const prefix = '--swarm-stubs=';
+const entries = process.argv.at(-1)?.startsWith(prefix)
+  ? JSON.parse(process.argv.pop().slice(prefix.length)) : [];
 const files = new Map();
 for (const { path, format, name } of entries) {
   const url = pathToFileURL(path).href;

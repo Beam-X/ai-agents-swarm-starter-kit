@@ -104,6 +104,7 @@ test('a CommonJS control recognizes only a module added by this task', async (t)
   const cjs = 'tests/new.test.cjs';
   const added = 'src/new.cjs';
   put(cjs, "const {test} = require('node:test'); const count = require('../src/new.cjs');\n" +
+    "require('node:assert/strict').equal(process.argv.length, 2);\n" +
     "test('works', () => require('node:assert/strict').equal(count(), 1));");
   await assert.rejects(inspectTest(cjs, root, true, ['src/different.cjs']), /setup/);
   assert.match(await inspectTest(cjs, alias, true, [added]), /src\/new.cjs/);

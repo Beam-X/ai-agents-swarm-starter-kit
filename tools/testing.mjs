@@ -69,14 +69,16 @@ function missingAPI(stderr, cwd, changed) {
 }
 
 async function collect(file, cwd, { changed, stubs, strict, original }) {
-  const loader = new URL('./control-stubs.mjs', import.meta.url);
-  loader.searchParams.set('stubs', JSON.stringify(stubs));
-  const execArgv = stubs.length ? ['--import', loader.href] : [];
+  // On Node 24.2 --import forces CommonJS entry files through the ESM loader,
+  // where require() resolves absent files before our hook can supply the stub.
+  const loader = fileURLToPath(new URL('./control-stubs.mjs', import.meta.url));
+  const execArgv = stubs.length ? ['--require', loader] : [];
+  const argv = stubs.length ? ['--swarm-stubs=' + JSON.stringify(stubs)] : [];
   const rows = [];
   let stderr = '';
   let invalid;
   let missing;
-  for await (const { type, data } of run({ cwd, files: [file], execArgv, timeout: 60000 })) {
+  for await (const { type, data } of run({ cwd, files: [file], execArgv, argv, timeout: 60000 })) {
     if (type === 'test:stderr' && stderr.length < 16_384) stderr += data.message;
     if (type !== 'test:pass' && type !== 'test:fail') continue;
     const failure = data.details.error;
