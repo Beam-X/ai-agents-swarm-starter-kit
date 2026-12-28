@@ -13,6 +13,7 @@ const object = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 // One path, or a list when a change crosses modules. Conflicting tasks never run together.
 export const scopes = (scope) => [scope].flat();
 // The default adapter uses the Node test runner. Only code in tests/ travels to a base control.
+export const testAsset = (path) => path.startsWith('tests/');
 export const isTest = (path) =>
   typeof path === 'string' &&
   /^tests\/(?:[\w-]+\/)*[\w.-]+\.test\.[cm]?js$/.test(path) &&

@@ -32,7 +32,7 @@ function codePrompt(job, task, { context, diff }) {
     guidance(task),
     `Required result: ${task.automation.check}`,
     task.automation.control === 'base'
-      ? 'The verifier also runs your tests without the implementation. They must fail there through an assertion, so test through existing entry points.'
+      ? 'The verifier runs your tests and helpers against the original code. Use behavioral assertions. A new module or export may be absent there, or the original function may throw inside a named regression.'
       : 'The verifier also breaks the implementation on purpose. The tests must detect it through an assertion.',
     JSON.stringify(review ? { context, diff } : { context, feedback: job.feedback }),
   ].join('\n\n');

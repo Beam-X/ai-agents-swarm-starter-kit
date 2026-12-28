@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { mutations, project } from '../../agents/config.mjs';
-import { isTest, plan, queue, scopeViolations } from '../../agents/plan.mjs';
+import { isTest, plan, queue, scopeViolations, testAsset } from '../../agents/plan.mjs';
 import { exercise, mutate } from '../mutations.mjs';
 import { inspectTest, suite } from '../testing.mjs';
 import { maintained } from './candidate.mjs';
@@ -26,7 +26,7 @@ function target(name) {
   return name;
 }
 
-export async function check({ id, mode, files, check, path }) {
+export async function check({ id, mode, files, check, path, changed = [] }) {
   plan();
   if (mode === 'smoke') return exercise();
   const task = queue.find((t) => t.id === id);
@@ -56,10 +56,14 @@ export async function check({ id, mode, files, check, path }) {
   if (control !== 'base') {
     const change = mutations[control];
     const file = target(change.path);
-    if (isTest(file)) throw Error('Mutate the implementation only');
+    if (testAsset(file)) throw Error('Mutate the implementation only');
     writeFileSync(file, mutate(readFileSync(file, 'utf8'), change));
   }
-  for (const test of tests) console.log('Detected defect in', await inspectTest(test, '.', true));
+  const implementation = control === 'base' ? changed : [];
+  if (scopeViolations(implementation, task.scope).length || implementation.some(testAsset))
+    throw Error('Invalid implementation paths');
+  for (const test of tests)
+    console.log('Detected defect in', await inspectTest(test, '.', true, implementation));
 }
 
 if (import.meta.main) {
