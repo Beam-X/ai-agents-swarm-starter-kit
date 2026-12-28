@@ -48,6 +48,11 @@ test('only an explicit planned test change with an issue reason can retire a cas
   writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
   const original = load(root, path);
   const next = original.slice(0, original.indexOf("test('extra")) + tab;
+  const unused = stage(root, 'verify', {
+    [source]: broken.replace(': 1;', ': 0;'), [path]: original + tab,
+  });
+  assert.notEqual(unused.status, 0);
+  assert.match(unused.stderr, /Unused test retirement/);
   ok(stage(root, 'verify', { [source]: broken, [path]: next }));
 });
 

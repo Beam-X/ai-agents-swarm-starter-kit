@@ -13,8 +13,13 @@ const text = (file) => readFileSync(file, 'utf8');
 const executable = (file, code) => writeFileSync(file, code, { mode: 0o700 });
 const id = example.id;
 
-async function checkout(t) {
+async function checkout(t, task = example) {
   const root = ready(t);
+  if (task !== example) {
+    writeFileSync(join(root, 'agents/queue.json'), JSON.stringify([task]));
+    git(root, 'commit', '-am', 'Review the task');
+    git(root, 'update-ref', 'refs/remotes/origin/develop', 'HEAD');
+  }
   const dir = directory(root);
   // Import the configured copy so subprocesses and the supervisor read the same queue.
   const load = (name) => import(pathToFileURL(join(root, 'tools', name + '.mjs')));
@@ -124,6 +129,28 @@ test('publication pins the issue, develop, review and branch and reuses only the
   const next = git(root, 'commit-tree', 'HEAD^{tree}', '-p', base, '-m', 'Upstream change').trim();
   git(root, 'push', bare, next + ':refs/heads/develop');
   assert.throws(() => publish(), /develop moved/);
+});
+
+test('publication requires the retirement reason on the issue and carries it into the PR', async (t) => {
+  const retirement = {
+    path: 'tests/words.test.mjs',
+    name: 'extra spaces and empty input do not add words',
+    reason: 'The new contract separates whitespace and blank-input examples.',
+  };
+  const task = { ...example, retiredTests: [retirement] };
+  const { root, delivery, services, run, job } = await checkout(t, task);
+  const { issue, created } = remote(t, root);
+  const [, body] = issueText(task).split(/\n\n(.*)/s);
+  issue({ body: body.replace(retirement.reason, '') });
+  assert.throws(() => delivery.checkIssue(root, task), /disagrees/);
+  issue({ body });
+  services.checkIssue = delivery.checkIssue;
+  await run();
+  delivery.publish(root, task, job());
+  const args = JSON.parse(text(created));
+  const pr = args[args.indexOf('--body') + 1];
+  assert.ok(pr.includes(retirement.name));
+  assert.ok(pr.includes(retirement.reason));
 });
 
 test('the verified commit never invokes project hooks on the host', async (t) => {
