@@ -183,3 +183,19 @@ test('multiple missing exports and extensionless CommonJS imports still need a f
   put(cjs, base + "test('real',()=>require('node:assert/strict').equal(sub(3,1),2));");
   assert.match(await inspectTest(cjs, root, true, ['src/calc.js']), /real/);
 });
+
+test('checking only the type of a namespace or CommonJS property does not prove behavior', async (t) => {
+  const { root, put } = fixture(t);
+  const cjs = 'src/calc.cjs';
+  put(cjs, 'exports.add = (a,b) => a+b;');
+  for (const [path, statement] of [
+    [lib, "import * as api from '../src/words.mjs';"],
+    [cjs, "import {createRequire} from 'node:module'; const api=createRequire(import.meta.url)('../src/calc.cjs');"],
+  ]) {
+    const type = prefix + statement + "\ntest('type',()=>assert.equal(typeof api.count, 'function'));";
+    put(file, type);
+    await assert.rejects(inspectTest(file, root, true, [path]), /passed|exercise/);
+    put(file, type + "\ntest('behavior',()=>assert.equal(api.count('three'),1));");
+    assert.match(await inspectTest(file, root, true, [path]), /behavior/);
+  }
+});

@@ -99,7 +99,14 @@ async function collect(file, cwd, { changed, stubs, strict, original }) {
     if (failure && (failure.failureType !== 'testCodeFailure' || data.details.type === 'suite' ||
         (!original && !skipped && !changed.length && failure.cause?.code !== 'ERR_ASSERTION'))) reject();
     if (data.details.type === 'suite') continue;
-    rows.push({ name: data.name, failed: type === 'test:fail', skipped, message: failure?.cause?.message });
+    // Namespace imports and require() can return undefined without a linker error.
+    // A type mismatch alone says nothing about the result of calling the function.
+    const cause = failure?.cause;
+    const typeOnly = changed.length > 0 && cause?.code === 'ERR_ASSERTION' && (
+      (cause.actual === 'undefined' && cause.expected === 'function') ||
+      (cause.expected === 'undefined' && cause.actual === 'function')
+    );
+    rows.push({ name: data.name, failed: type === 'test:fail', skipped, typeOnly, message: cause?.message });
   }
   if (invalid) throw invalid;
   return { rows, missing };
@@ -149,7 +156,9 @@ export async function projectCases(files, { required = [], original = false } = 
 // An explicit mutation must still fail by assertion. Only the base comparison supplies paths.
 export async function inspectTest(file, cwd = '.', expectFailure = false, changed = []) {
   const rows = await testCases(file, cwd, { changed: expectFailure ? changed : [] });
-  const detected = rows.find((row) => row.failed);
+  const detected = rows.find((row) => row.failed && !row.typeOnly);
+  if (!detected && rows.some((row) => row.typeOnly))
+    throw Error(file + ' only checks a function type. Call it and exercise the requested behavior.');
   if (expectFailure && !detected)
     throw Error(file + ' passed without the requested behavior. Strengthen its assertions.');
   if (!expectFailure && detected) throw Error(`Expected passing test ${file}: ${detected.name}`);
