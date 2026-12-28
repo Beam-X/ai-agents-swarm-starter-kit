@@ -236,3 +236,12 @@ test('the PR checker evaluates all commits against the queue from the target', (
   git(root, 'commit', '-am', 'Put setup back (#1)');
   assert.match(evaluate().stderr, /outside the assigned/);
 });
+
+test('inspect flags oversized evidence and identifies the largest file before discovery', (t) => {
+  const root = ready(t);
+  writeFileSync(join(root, 'src/words.js'), '// ' + 'x'.repeat(54000));
+  git(root, 'commit', '-am', 'Large source');
+  const result = cli(root, 'inspect', 'WORDS-01');
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Narrow the evidence.*src\/words.js.*54\d{3}/);
+});

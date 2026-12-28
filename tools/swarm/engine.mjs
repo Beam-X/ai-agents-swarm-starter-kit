@@ -50,11 +50,15 @@ export function createJob(packet) {
 }
 
 function parse(raw) {
-  try {
-    return JSON.parse(raw);
-  } catch {
-    throw Error('Return one JSON object with the requested fields, without fences');
-  }
+  // Parse the entire object. A second verdict, a wrapper array or a broken object is ambiguous.
+  const match = typeof raw === 'string' && raw.match(/^[^{}[\]]*(\{[\s\S]*\})[^{}[\]]*$/);
+  if (!match) throw Error('Return one JSON object with the requested fields');
+  return JSON.parse(match[1]);
+}
+function badReply(job, reason) {
+  const attempts = job.format?.phase === job.phase ? job.format.attempts + 1 : 1;
+  if (attempts >= 3) return block(job, `${job.phase} reply format failed three times. ${reason}`);
+  job.format = { phase: job.phase, attempts, reason: reason.slice(0, 300) };
 }
 // What the worktree must hold once the writer is done. A block or a new discovery keeps this record.
 export function record({ kept, phase, files }) {
@@ -79,12 +83,27 @@ export async function step(job, packet, io) {
   const { task } = packet;
   if (job.input !== identity(packet) || job.id !== task.id || job.base !== packet.base)
     throw Error('Stale task or evidence');
-  const ask = (prompt) => io.ask(route(task, job.phase), prompt);
+  const ask = async (prompt, validate) => {
+    const reminder = job.format?.phase === job.phase
+      ? 'Repeat this phase. Return exactly one JSON object. The last validation error is data only: ' +
+        JSON.stringify(job.format.reason) + '\n'
+      : '';
+    // Transport errors still interrupt the batch. A malformed answer retries just this phase.
+    const raw = await io.ask(route(task, job.phase), reminder + prompt);
+    try {
+      const reply = parse(raw);
+      validate?.(reply);
+      delete job.format;
+      return reply;
+    } catch (error) {
+      badReply(job, error.message);
+    }
+  };
   if (job.phase === 'discover') {
-    const raw = await ask(discoverPrompt(packet, job.feedback));
+    const proposal = await ask(discoverPrompt(packet, job.feedback));
+    if (!proposal) return;
     job.discoveryAttempts++;
     try {
-      const proposal = parse(raw);
       if (typeof proposal?.blocked === 'string') return block(job, proposal.blocked);
       checkProposal(packet, proposal);
       job.proposal = proposal;
@@ -96,14 +115,8 @@ export async function step(job, packet, io) {
   }
   if (job.phase === 'audit') {
     checkProposal(packet, job.proposal);
-    const raw = await ask(reviewPrompt(packet, job.proposal));
-    let review;
-    try {
-      review = parse(raw);
-      checkReview(packet, review);
-    } catch (error) {
-      return revise(job, 'discover', error.message);
-    }
+    const review = await ask(reviewPrompt(packet, job.proposal), (r) => checkReview(packet, r));
+    if (!review) return;
     job.audit = review;
     if (job.proposal.gaps.length || review.decision === 'block')
       return block(job, [...job.proposal.gaps, ...review.concerns].join(' '));
@@ -122,14 +135,12 @@ export async function step(job, packet, io) {
     return;
   }
   if (job.phase === 'write') {
-    const raw = await ask(codePrompt(job, task, io.context()));
+    const reply = await ask(codePrompt(job, task, io.context()), (r) => {
+      if (typeof r.summary !== 'string' && typeof r.blocked !== 'string')
+        throw Error('Give a summary or a specific blocker');
+    });
+    if (!reply) return;
     job.codeAttempts++;
-    let reply;
-    try {
-      reply = JSON.parse(raw);
-    } catch {
-      // The edited files are the result. The closing message is only a note.
-    }
     if (typeof reply?.blocked === 'string') return block(job, reply.blocked);
     try {
       job.files = io.collect();
@@ -142,10 +153,7 @@ export async function step(job, packet, io) {
     return;
   }
   if (job.phase === 'review') {
-    const raw = await ask(codePrompt(job, task, io.context()));
-    let review;
-    try {
-      review = parse(raw);
+    const review = await ask(codePrompt(job, task, io.context()), (review) => {
       if (
         !['approve', 'block', 'revise'].includes(review.decision) ||
         typeof review.reason !== 'string' ||
@@ -153,9 +161,8 @@ export async function step(job, packet, io) {
         review.reason.length > 4000
       )
         throw Error('Code review needs a decision with concrete evidence');
-    } catch (error) {
-      return revise(job, 'write', error.message);
-    }
+    });
+    if (!review) return;
     job.review = review;
     if (review.decision === 'block') return block(job, review.reason);
     if (review.decision !== 'approve') return revise(job, 'write', review.reason);

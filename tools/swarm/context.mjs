@@ -18,6 +18,5 @@ export function context(lease, task, proof) {
     evidence: task.evidence,
     sources: packet.sources,
   });
-  if (prompt.length > 50000) throw Error('Input exceeds context limit');
   return { files, prompt };
 }

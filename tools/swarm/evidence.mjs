@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import { validateApproval } from '../../agents/discovery.mjs';
+import { packetLimit, validateApproval } from '../../agents/discovery.mjs';
 import { plan, queue, state } from '../../agents/plan.mjs';
 import { gitPaths } from './candidate.mjs';
 
@@ -275,8 +275,17 @@ export function evidence(root, base, task) {
     dependencies: task.dependencies.map((id) => [id, state.accepted[id]]),
     sources,
   };
-  if (JSON.stringify(packet).length > 85000)
-    throw Error('Narrow the evidence to the relevant trace');
+  const size = JSON.stringify(packet).length;
+  if (size > packetLimit) {
+    const largest = sources
+      .map((source) => [source.path, JSON.stringify(source).length])
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 3)
+      .map(([path, length]) => `${path} (${length})`);
+    throw Error(
+      `Narrow the evidence before discovery. Packet uses ${size} of ${packetLimit} characters. Largest sources: ${largest.join(', ')}.`,
+    );
+  }
   return packet;
 }
 

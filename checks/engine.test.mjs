@@ -71,7 +71,7 @@ function harness(replies) {
   };
 }
 test('fresh cross-provider discovery, handoff, review and verified commit', async () => {
-  const io = harness([proposal, review, 'first', pass, '{"summary":"second"}', pass]);
+  const io = harness([proposal, review, { summary: 'first' }, pass, '{"summary":"second"}', pass]);
   let n = 0;
   io.verify = async () => ({ ok: ++n === 2, message: 'missing check' });
   const j = createJob(packet);
@@ -97,8 +97,8 @@ test('evidence changes invalidate work and a resumed session cannot reset the re
   const io = harness([
     proposal,
     { ...review, decision: 'revise', concerns: ['Wrong claims'] },
-    'bad',
-    'bad',
+    { ...proposal, issue: 99 },
+    { ...proposal, issue: 99 },
   ]);
   await assert.rejects(step(j, { ...packet, base: 'new' }, io), /Stale/);
   for (let i = 0; i < 4; i++) {
@@ -111,7 +111,7 @@ test('evidence changes invalidate work and a resumed session cannot reset the re
 });
 test('quota stops at the last checkpoint and code substitution after review fails', async () => {
   const j = createJob(packet);
-  const io = harness([proposal, new Error('quota'), review, 'ok', pass]);
+  const io = harness([proposal, new Error('quota'), review, { summary: 'ok' }, pass]);
   await step(j, packet, io);
   await assert.rejects(step(j, packet, io), /quota/);
   assert.equal(j.phase, 'audit');
@@ -121,7 +121,7 @@ test('quota stops at the last checkpoint and code substitution after review fail
   await assert.rejects(step(j, packet, io), /changed/);
 });
 test('a writer that changes nothing spends an attempt, and a real blocker stops the task', async () => {
-  const io = harness([proposal, review, 'done', '{"blocked":"Missing punctuation rule"}']);
+  const io = harness([proposal, review, { summary: 'done' }, '{"blocked":"Missing punctuation rule"}']);
   io.collect = () => ({});
   const j = createJob(packet);
   for (let i = 0; i < 4; i++) await step(j, packet, io);
@@ -130,4 +130,69 @@ test('a writer that changes nothing spends an attempt, and a real blocker stops 
   await step(j, packet, io);
   assert.equal(j.phase, 'blocked');
   assert.equal(j.problem, 'Missing punctuation rule');
+});
+
+test('a short preface or fence around a single object works in all phases', async () => {
+  const wrap = (value) => 'Result:\n```json\n' + JSON.stringify(value) + '\n```';
+  const j = createJob(packet);
+  const io = harness([proposal, review, { summary: 'Wrote the {counter}.' }, pass].map(wrap));
+  for (let i = 0; i < 7; i++) await step(j, packet, io);
+  assert.equal(j.phase, 'ready');
+  assert.deepEqual([j.discoveryAttempts, j.codeAttempts], [1, 1]);
+  const blocked = createJob(packet);
+  const second = harness([proposal, review, wrap({ blocked: 'A real gap' })]);
+  for (let i = 0; i < 4; i++) await step(blocked, packet, second);
+  assert.equal(blocked.phase, 'blocked');
+  assert.equal(blocked.problem, 'A real gap');
+});
+
+test('bad or ambiguous JSON retries the responsible agent without spending repairs', async () => {
+  const duplicate = JSON.stringify(pass) + '\n' + JSON.stringify(pass);
+  const io = harness([
+    'no JSON', proposal, '{', { ...review, citations: [] }, review,
+    { summary: 'Written' }, duplicate, [pass], pass,
+  ]);
+  let j = createJob(packet);
+  for (const phase of ['discover', 'audit', 'audit', 'audit', 'discovered', 'write',
+    'review', 'review', 'review', 'verify']) {
+    await step(j, packet, io);
+    j = JSON.parse(JSON.stringify(j));
+    assert.equal(j.phase, phase);
+  }
+  assert.deepEqual([j.discoveryAttempts, j.codeAttempts], [1, 1]);
+  assert.deepEqual(io.calls, ['claude', 'claude', 'codex', 'codex', 'codex',
+    'codex', 'claude', 'claude', 'claude']);
+});
+
+test('malformed reviews have their own bounded counter across restarts', async () => {
+  const io = harness([proposal, review, { summary: 'Done' }, '{}', 'bad', 'bad']);
+  let j = createJob(packet);
+  for (let i = 0; i < 7; i++) {
+    await step(j, packet, io);
+    j = JSON.parse(JSON.stringify(j));
+  }
+  assert.equal(j.phase, 'blocked');
+  assert.match(j.problem, /review.*format/i);
+  assert.equal(j.codeAttempts, 1);
+});
+
+test('a substantive revision still spends the next writing attempt', async () => {
+  const io = harness([proposal, review, { summary: 'Done' }, { ...pass, decision: 'revise' },
+    { summary: 'Revised' }, pass]);
+  const j = createJob(packet);
+  for (let i = 0; i < 6; i++) await step(j, packet, io);
+  assert.equal(j.phase, 'review');
+  assert.equal(j.codeAttempts, 2);
+});
+
+test('the handoff bounds serialized findings before sending them to the next agent', () => {
+  const many = Array.from({ length: 10 }, () => ({
+    ...review.citations[0], finding: 'e'.repeat(1500),
+  }));
+  assert.throws(() => approval(packet, {
+    ...proposal, observations: [...proposal.observations, ...many],
+  }, review), /shorten/i);
+  assert.throws(() => approval(packet, proposal, {
+    ...review, citations: [...review.citations, ...many],
+  }), /shorten/i);
 });

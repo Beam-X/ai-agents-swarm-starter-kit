@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isTest, scopes } from './plan.mjs';
 
+// Bound each serialized piece separately so an accepted packet fits every later handoff.
+const contextLimit = 50_000;
+const proposalLimit = 9_000;
+const reviewLimit = 7_000;
+export const packetLimit = contextLimit - proposalLimit - reviewLimit - 256;
+
 // Keep the contract small. Code, never the model, selects files, tools and providers.
 export function digest(data) {
   return createHash('sha256')
@@ -103,6 +109,7 @@ function citations(packet, rows) {
 }
 export function checkProposal(packet, p) {
   exact(p, 'id issue scope observations assignment success failure verification gaps');
+  requireThat(JSON.stringify(p).length <= proposalLimit, `Shorten the proposal to ${proposalLimit} characters`);
   const task = packet.task;
   requireThat(
     p.id === task.id &&
@@ -127,6 +134,7 @@ export function checkProposal(packet, p) {
 }
 export function checkReview(packet, r) {
   exact(r, 'decision challenge citations concerns');
+  requireThat(JSON.stringify(r).length <= reviewLimit, `Shorten the audit to ${reviewLimit} characters`);
   requireThat(['approve', 'revise', 'block'].includes(r.decision), 'Invalid verdict');
   text(r.challenge, 16);
   items(r.concerns);
